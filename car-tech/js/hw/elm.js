@@ -126,6 +126,8 @@ export class Elm {
   async restoreState() {
     if (this._restoring) return this._restoring;
     this._restoring = (async () => {
+      // warm start first: it clears everything a raw command may have set (CFC, CEA, V, CSM, R, filters…)
+      await this.send('ATWS', 3000); await sleep(200);
       for (const c of ['E0', 'L0', 'S1', 'H1', 'AT1', 'CAF1', 'CRA', 'FCSM0', 'ST32']) await this.at(c);
       if (this.proto) await this.at('SP' + this.proto.toString(16).toUpperCase());
       this.curHeader = null; this._auto = false; this._physical = false; this.dirty = false;
@@ -142,6 +144,9 @@ export class Elm {
   }
 
   // ---------------- addressing ----------------
+  // Someone changed filters/header directly (a range scan, a raw command): the next request re-sends them.
+  forgetAddressing() { this.curHeader = null; this._auto = false; }
+  markDirty() { this.dirty = true; }
   async setHeader(h) {
     if (this.curHeader === h) return;
     await this.at('SH' + h);

@@ -15,7 +15,7 @@ function engineFromVin(vin, year) {
 // From 2007 GM uses Regulated Voltage Control (RVC): with a charged battery and light loads the computer
 // lowers charging on purpose to about 12.6–13.1V ("fuel economy mode") and raises it under load — normal
 // operation, not a weak alternator. Source: GM service information, RVC description; confidence: sure.
-const RVC = { strategy: 'regulated', ok: [12.6, 14.8], warn: [12.4, 15.2], note: 'جنرال موتورز (نظام RVC): 12.6–13.1V بدون أحمال والبطارية مشحونة طبيعي، وتحت حِمل (أنوار/مكيف/مروحة) يرتفع إلى ~13.9–14.5V' };
+const RVC = { strategy: 'regulated', ok: [12.6, 14.8], warn: [12.4, 15.2], note: 'جنرال موتورز (نظام RVC): بين 12.6 و 13.1 فولت بدون أحمال والبطارية مشحونة طبيعي، وتحت حِمل (أنوار/مكيف/مروحة) يرتفع إلى بين 13.9 و 14.5 فولت تقريبًا' };
 
 export default {
   ...generic,

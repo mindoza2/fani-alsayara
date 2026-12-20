@@ -10,7 +10,7 @@ import { store, settings } from '../common/store.js';
 import { decodeVin } from '../vehicle/vin.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
-import { groupOf, profileFor, makeRanges } from '../makes/index.js';
+import { groupOf, profileFor, makeRanges, bindApp } from '../makes/index.js';
 
 const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
 
@@ -48,6 +48,7 @@ export const app = {
   ctx() { const v = this.liveValues(); return { running: (v[0x0c] || 0) > 400, warm: (v[0x05] ?? 0) > 70 || (v[0x1f] || 0) > 600, charge: chargeRange(this.vehicle) }; },
   trims() { return trimAnalysis(this.samples.slice(-600)); },
 };
+bindApp(app);
 app.cylinders = vehCylinders;
 // One battery reading now: the adapter's own (AT RV), or — for an adapter that answers a frozen
 // number — the engine computer's reading of its supply (PID 42; it answers with the key ON too).

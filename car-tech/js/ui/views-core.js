@@ -209,7 +209,7 @@ export function connectView(c) {
       if (!app.conn.elm || app.busy) return;
       const out = $('#termOut', c);
       const r = await app.conn.elm.send(cmd, 8000);
-      if (chk.dirty && app.conn.elm) app.conn.elm.dirty = true; // the app restores its adapter settings before its next request
+      if (chk.dirty && app.conn.elm) app.conn.elm.markDirty(); // the app restores its adapter settings before its next request
       out.textContent += `> ${raw}\n${r.trim()}\n`; out.scrollTop = 1e9; $('#term', c).value = '';
     };
     $('#termGo', c).onclick = run; $('#term', c).onkeydown = e => { if (e.key === 'Enter') run(); };

@@ -6,7 +6,7 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
 import { esc, fmtDate, noFaultText } from '../common/util.js';
-import { describeDtc, setDtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
+import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
@@ -84,7 +84,13 @@ function catEvidence(r, codes) {
   return out;
 }
 
+// The report's car may differ from the connected one: its maker codes are used while the report is
+// built, then the connected car's come back.
 export function sessionReportHtml(r) {
+  const prev = dtcMake();
+  try { return buildSessionReport(r); } finally { setDtcMake(prev); }
+}
+function buildSessionReport(r) {
   const t0 = r.t, t1 = r.tEnd || Date.now();
   const v = r.vehicle || {}, m = r.analysis?.mods || v.mods || {};
   const vd = v.vin ? decodeVin(v.vin, { can: /CAN|15765/.test(r.adapter?.protocol || '') }) : null;
@@ -235,7 +241,7 @@ export function sessionReportHtml(r) {
   if (S.atrvFlat != null) h += `<div class="warn">فولت القطعة ثابت على ${n2(S.atrvFlat)}V طول الجلسة — القطعة ما تقيس الفولت فعليًا، فالأرقام هنا من كمبيوتر المكينة.</div>`;
   h += `<div>والمكينة شغالة: ${S.vRunMin != null ? `${n2(S.vRunMin)}–${n2(S.vRunMax)}V${S.vRunAvg != null ? ` (متوسط ${n2(S.vRunAvg)}V)` : ''}` : '—'} · والمكينة طافية: ${S.vOffMin != null ? `${n2(S.vOffMin)}–${n2(S.vOffMax)}V` : '—'} <span class="dim">(${S.vFrom === 'ecm' ? 'من كمبيوتر المكينة' : 'من القطعة'})</span></div>`;
   if (S.ecmV) h += `<div class="dim">كمبيوتر المكينة والمكينة شغالة: ${n2(S.ecmV.min)}–${n2(S.ecmV.max)}V · أول الجلسة ${n2(S.ecmV.firstAvg)}V · آخرها ${n2(S.ecmV.lastAvg)}V${S.ecmV.slope10 != null ? ` · الاتجاه ${S.ecmV.slope10 >= 0 ? '+' : ''}${n2(S.ecmV.slope10)}V كل 10 دقائق` : ''}</div>`;
-  if (rvcCar) h += '<div class="dim">جنرال موتورز (RVC): 12.6–13.1V على البطارية بدون أحمال طبيعي (والكمبيوتر يقرا أقل بشوي)، وتحت الحِمل يرتفع ~13.9–14.5V.</div>';
+  if (rvcCar) h += `<div class="dim">${esc(chargeRange(v).note)} (كمبيوتر المكينة يقرا أقل من البطارية بحوالي 0.2 فولت).</div>`;
   const vChart = S.vFrom === 'ecm' ? Object.values(r.series || {}).find(x => x.pid === 0x42 && x.ecu === '7E8' && !x.text)?.pts : r.volt;
   if (vChart?.length > 1) h += `<div class="ch" style="margin-top:6px"><div class="dim">${S.vFrom === 'ecm' ? 'فولت كمبيوتر المكينة' : 'فولت البطارية من القطعة'}</div>${chart(vChart, t0, t1, '#ffb547', 'V')}</div>`;
   const pc = x => x == null ? 'ما توفّر' : n2(x) + '%';

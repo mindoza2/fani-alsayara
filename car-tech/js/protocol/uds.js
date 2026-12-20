@@ -44,7 +44,7 @@ export class ModuleLayer {
     this.cancel = false;
     const total = ranges.reduce((s, r) => s + (r.to - r.from + 1), 0);
     let done = 0; const found = [];
-    elm._auto = false; // receive filters below replace automatic receive until reset
+    elm.forgetAddressing(); // receive filters below replace automatic receive until reset
     // filters and timing go back whatever happens (a throw mid-scan used to leave ATCF/ATCM on → NO DATA)
     try {
     await elm.at('ST19'); // ~100ms timeout per probe
@@ -60,7 +60,7 @@ export class ModuleLayer {
         if (m) found.push({ req, res: req + r.off, range: r.id, conf: r.conf, gm: m.neg && m.sid === 0x3e && (m.nrc === 0x12 || m.nrc === 0x13) });
       }
     }
-    } finally { await elm.at('CRA'); await elm.at('ST32'); await elm.at('AR'); elm.curHeader = null; }
+    } finally { await elm.at('CRA'); await elm.at('ST32'); await elm.at('AR'); elm.forgetAddressing(); }
     for (const f of found) { if (this.cancel) break; f.ident = await this.identify(f); }
     await elm.clearPhysical(); await elm.functional();
     return { found, cancelled: this.cancel };

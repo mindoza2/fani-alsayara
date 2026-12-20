@@ -29,6 +29,7 @@ export const enhancedFor = v => profileFor(v).enhanced || (lufiCount() ? gm.enha
 export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
 export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
 // Identification: GM $1A identifiers only on GM cars; every car gets the standard UDS ones.
+export { bindApp } from './gm/enhanced.js';
 export const identifyModules = (v, step, alive) => gm.enhanced.identify(step, alive, { gmlan: profileFor(v) === gm });
 
 // Wiring diagrams: GM GMT900 is the only platform drawn so far.

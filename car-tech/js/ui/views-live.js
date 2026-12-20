@@ -1,7 +1,7 @@
 import { startLive, stopLive } from '../live/poll.js';
 // Live data, trip recorder / guided tests, predictive trends, phone sensors.
 import { $, $$, esc, bus, toast, conf, fmtDate, fmtTime, uid, sleep, linreg, download, shareFile, confirmAction, safeImg, withTimeout, keepAwake } from '../common/util.js';
-import { app, requireConn, readVoltNow } from '../scan/core.js';
+import { app, requireConn, readVoltNow, exclusive } from '../scan/core.js';
 import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange } from '../protocol/obd.js';
 import { pidGauge, updatePidGauge, drawChart, sparkline } from './widgets.js';
 import { trimAnalysis } from '../analysis/diag.js';
@@ -170,12 +170,12 @@ const TESTS = {
       const out = []; let ok = true;
       // GM RVC: with a charged battery and no load the computer keeps charging low on purpose; the load step is the real test
       const cr = chargeRange(s.vehicle || app.vehicle), lowIdle = cr.rvc ? 12.6 : 13.4, low2k = cr.rvc ? 12.6 : 13.5;
-      const rvcOk = v => (cr.rvc && v < 13.4 ? 'طبيعي لنظام RVC والبطارية مشحونة' : null);
+      const rvcOk = v => (cr.rvc && v < 13.4 ? 'طبيعي للشحن الذكي والبطارية مشحونة' : null);
       if (s.rest != null) { const g = s.rest >= 12.4; ok &&= g; out.push(`البطارية طافية ${s.rest.toFixed(2)}V — ${s.rest >= 12.6 ? 'مشحونة' : s.rest >= 12.4 ? 'مقبولة' : 'ضعيفة/غير مشحونة'}`); }
       if (s.idle != null) { const g = s.idle >= lowIdle && s.idle <= 14.9; ok &&= g; out.push(`على الخمول ${s.idle.toFixed(2)}V — ${g ? rvcOk(s.idle) || 'الدينمو يشحن' : 'خارج المعتاد'}`); }
       if (s.rpm2000 != null) { const g = s.rpm2000 >= low2k && s.rpm2000 <= 14.9; ok &&= g; out.push(`على 2000 دورة ${s.rpm2000.toFixed(2)}V — ${g ? rvcOk(s.rpm2000) || 'طبيعي' : s.rpm2000 > 14.9 ? 'شحن زائد (منظّم)' : 'شحن ضعيف'}`); }
       if (s.load != null) { const g = s.load >= 13.2; ok &&= g; out.push(`مع الأحمال ${s.load.toFixed(2)}V — ${g ? 'الدينمو يتحمل الأحمال' : 'ينهار تحت الحِمل (دينمو/سير/أطراف)'}`); }
-      if (cr.rvc) out.push('سيارة جنرال موتورز بنظام RVC: الفولت المنخفض بدون أحمال طبيعي؛ الحكم الأهم خطوة الأحمال — لازم يرتفع الفولت فيها');
+      if (cr.rvc) out.push(`${cr.note} — الحكم الأهم خطوة الأحمال: لازم يرتفع الفولت فيها`);
       return { ok, lines: out };
     },
   },
@@ -307,7 +307,8 @@ export function tripView(c) {
     });
     // pending DTC watch: only codes that appear DURING this recording are reported as new
     const me = run;
-    const readPending = async () => { const r = await app.obd.readDtcs('07'); return [...new Set([...r.map.values()].flat())]; };
+    // inside exclusive: a scan or service started at the same moment can't interleave with this read
+    const readPending = () => exclusive('مراقبة الأعطال المعلّقة', async () => { const r = await app.obd.readDtcs('07'); return [...new Set([...r.map.values()].flat())]; });
     if (!app.busy) readPending().then(codes => { if (!me.seen) me.seen = codes; }).catch(() => {});
     run.dtcTimer = setInterval(async () => {
       if (run !== me || me.done || app.busy || !app.conn.ready) return; // never in the middle of another operation

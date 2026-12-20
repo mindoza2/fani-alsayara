@@ -8,7 +8,9 @@ import { hex2, hex3 } from '../../common/util.js';
 import { STD_DIDS, ascii } from '../../protocol/uds.js';
 import { lufiValue } from '../../protocol/lufi.js';
 import { settings } from '../../common/store.js';
-import { app, exclusive } from '../../scan/core.js';
+// The app state is handed in by scan/core.js (bindApp) instead of imported: importing it closed 4 import cycles.
+let app = { conn: {}, ecus: new Map() };
+export function bindApp(a) { app = a; }
 
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
 const u16 = b => (b[0] << 8) | b[1];
@@ -103,12 +105,6 @@ function decodeId(did, b) {
   if (b.length === 4 && (did >= 0xc0 && did <= 0xcc)) return String(((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]); // GM part number
   return b.map(hex2).join(' ');
 }
-// Reads the identity of the engine and transmission computers (and of the other computers the
-// module scan found, from what it already read). Read-only requests.
-export async function readIdentities() {
-  if (!app.conn.ready || app.conn.elm?.is29 || !app.conn.elm?.isCan) return null;
-  return exclusive('قراءة هوية الكمبيوترات', identify);
-}
 // The same, as a step inside an operation that already owns the adapter (the full scan).
 // A VIN field that is not a valid 17-character VIN (padding, zeros) means the computer was never given one.
 const vinOrBlank = v => /^[A-HJ-NPR-Z0-9]{17}$/.test(String(v).trim()) ? String(v).trim() : 'غير مبرمج (القيمة ليست رقم هيكل صالح)';
@@ -119,7 +115,8 @@ export async function identify(step = () => {}, alive = () => {}, { gmlan = true
   {
     const elm = app.conn.elm, out = [];
     if (!elm?.isCan || elm.is29) return null;
-    const targets = [ECM, TCM].filter(t => [...app.ecus.values()].some(e => e.std && parseInt(e.ecu, 16) === t.res));
+    // every standard computer that actually answered (7E8–7EF), not only the engine and transmission ones
+    const targets = [...app.ecus.values()].filter(e => e.std && /^7E[89A-F]$/i.test(e.ecu)).map(e => { const res = parseInt(e.ecu, 16); return res === ECM.res ? ECM : res === TCM.res ? TCM : { m: e.name || `كمبيوتر 0x${e.ecu}`, req: res - 8, res }; });
     let k = 0;
     try {
       for (const t of targets) {
