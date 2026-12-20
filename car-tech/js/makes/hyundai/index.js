@@ -42,4 +42,6 @@ export default {
   charging: () => AMS,
   moduleName,
   codes,
+  // the known addresses are probed in the quick scan too (they sit inside the slow 700–7DF range)
+  addressRanges: [0x725, 0x770, 0x7a0, 0x7b3, 0x7c6, 0x7d1, 0x7d2, 0x7d4].map(a => ({ id: 'hmc' + a.toString(16), name: `عنوان هيونداي/كيا 0x${a.toString(16).toUpperCase()}`, from: a, to: a, off: 8, conf: 'best', quick: true })),
 };

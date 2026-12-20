@@ -288,7 +288,9 @@ export async function fullScan({ modules = true, fullRange = false } = {}) {
 }
 export async function scanModules({ fullRange = false, progress = () => {} } = {}) {
   const group = app.vehicle.group;
-  const ranges = [...RANGES, ...makeRanges(app.vehicle, fullRange || !group)].filter(r => fullRange || r.quick);
+  const picked = [...RANGES, ...makeRanges(app.vehicle, fullRange || !group)].filter(r => fullRange || r.quick);
+  // a maker address already inside a wider range being scanned is not probed twice
+  const ranges = picked.filter(r => !picked.some(o => o !== r && o.off === r.off && o.from <= r.from && o.to >= r.to && o.to - o.from > r.to - r.from));
   for (const extra of app.lib.modules.filter(m => m.req)) {
     const req = parseInt(extra.req, 16), res = parseInt(extra.res || '0', 16) || req + 8;
     if (!(req >= 0 && req <= 0x7ff) || ranges.some(r => req >= r.from && req <= r.to)) continue;
