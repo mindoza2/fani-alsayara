@@ -1,3 +1,4 @@
+import { routineBlocked } from '../protocol/safety.js';
 // Phase-2 screens: services & bidirectional control (the fault analyst lives in views-analyst.js,
 // wiring diagrams in views-wiring.js),
 // AI technician, reports & history, settings.
@@ -6,7 +7,7 @@ import { app, requireConn, snapshotScan, loadLibrary, exclusive } from '../scan/
 import { combineReadiness, readinessStats, chargeRange } from '../protocol/obd.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { correlate } from '../analysis/diag.js';
-import { SIDS, STD_DIDS, routineBlocked, nrcText } from '../protocol/uds.js';
+import { SIDS, STD_DIDS, nrcText } from '../protocol/uds.js';
 import { store, settings, saveSettings } from '../common/store.js';
 import { aiAvailable, buildContext, askClaude, localAnswer, saveAnswer } from '../ai/ai.js';
 import { scanReportHtml } from '../reports/scan-report.js';

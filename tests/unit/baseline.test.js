@@ -1,11 +1,12 @@
 import { decodeVin } from '../../car-tech/js/vehicle/vin.js';
+import { routineBlocked, terminalCheck } from '../../car-tech/js/protocol/safety.js';
 // Characterization of today's behavior (commit f4a3325) so the restructuring cannot change it silently.
 // Values that are known bugs are marked; plan 2 fixes them and updates the line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chargeRange, m6State } from '../../car-tech/js/protocol/obd.js';
 import { describeDtc } from '../../car-tech/js/analysis/dtcdb.js';
-import { routineBlocked, terminalCheck } from '../../car-tech/js/protocol/uds.js';
+
 
 test('VIN: Sierra 2012 → GM, 2012, LMG 5.3', () => {
   const v = decodeVin('1GTN29E01CZ900001');

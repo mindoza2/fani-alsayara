@@ -1,11 +1,11 @@
 import { decodeVin } from '../vehicle/vin.js';
 import { vehDisplacement } from '../vehicle/vehicle.js';
 import { startLive, stopLive } from '../live/poll.js';
+import { terminalCheck } from '../protocol/safety.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
 import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from '../common/util.js';
 import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, requireConn } from '../scan/core.js';
 import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
-import { terminalCheck } from '../protocol/uds.js';
 import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';
 import { netmapSvg, NODE_COLORS, pidGauge, updatePidGauge } from './widgets.js';
 import { bleSupport, BLE_REFERENCE } from '../hw/transport.js';

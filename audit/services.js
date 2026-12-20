@@ -45,7 +45,7 @@ const { chromium } = require('playwright-core');
   // 6) addressing is back to functional broadcast after module work
   out.headerAfter = await ev(`(async () => { ${C} return { header: app.conn.elm.curHeader, physical: !!app.conn.elm._physical }; })()`);
   // 7) blocked airbag-deployment routine can never be sent
-  out.blocked = await ev(`(async () => { const n = await import('/car-tech/js/protocol/uds.js'); return n.routineBlocked(0xE201); })()`);
+  out.blocked = await ev(`(async () => { const n = await import('/car-tech/js/protocol/safety.js'); return n.routineBlocked(0xE201); })()`);
   out.toasts = await toasts();
   console.log(JSON.stringify(out, null, 1));
   console.log('page errors:', errs.length ? errs : 'none');
