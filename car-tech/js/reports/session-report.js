@@ -260,7 +260,7 @@ export function sessionReportHtml(r) {
     const m6 = (lastScan.mode06 || []).flatMap(x => (x.rows || []).map(row => ({ ...row, ecu: x.ecu })));
     if (m6.length) {
       // a test that has not run since the codes were cleared reads all zeros — that is not a pass
-      const row = x => { const st = m6State(x), [c, t] = M6_LABEL[st]; return `<tr><td>${esc(x.midName || '')} ${esc(x.tidName || '')}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.value)} ${esc(x.unit || '')}`}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.min)}–${n2(x.max)}`}</td><td><span class="${c}">${t}</span></td></tr>`; };
+      const row = x => { const st = m6State(x), [c, t] = M6_LABEL[st]; return `<tr><td>${esc(x.midName || '')} ${esc(x.tidName || '')}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.value)} ${esc(x.unit || '')}`}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.min)}–${n2(x.max)}`}</td><td><span class="${c}">${t}</span>${st === 'fail' && x.mid >= 0x35 && x.mid <= 0x38 && m.noVVT ? '<div class="dim">المكينة المركّبة ما فيها VVT: النظام مو موجود في المكينة المركّبة — المعايرة لازم تلغيه</div>' : ''}</td></tr>`; };
       const real = m6.filter(x => ['pass', 'fail'].includes(m6State(x))), rest = m6.filter(x => !real.includes(x));
       const nf = real.filter(x => m6State(x) === 'fail').length, nr = rest.filter(x => m6State(x) === 'notrun').length;
       h += `<h3>نتائج الاختبارات الذاتية (Mode 6)</h3><div class="card"><div>${real.length} اختبار اشتغل: ${nf ? `<span class="bad">${nf} راسب</span>` : '<span class="ok">كلها ناجحة</span>'}${nr ? ` · <span class="warn">${nr} ما اشتغل بعد</span> (الكمبيوتر ما أعاد الاختبار من آخر مسح للأكواد)` : ''}</div>`;

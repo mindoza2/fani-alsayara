@@ -4,7 +4,7 @@
 // the car's modifications), weighs the causes by area (electrical / mechanical / programming) with
 // the reason for each, and builds a step-by-step test that runs on the car and branches on the
 // readings until it reaches the cause.
-import { describeDtc } from './dtcdb.js';
+import { describeDtc, ftbText, dtcStatusText } from './dtcdb.js';
 import { correlate, circuitFor, getCircuit } from './diag.js';
 import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/index.js';
 import { chargeRange } from '../protocol/obd.js';
@@ -473,7 +473,7 @@ function afmTpl(group, ctx) {
   return {
     evidence: group.evidence.concat(notExpected ? ['سيارتك: المكينة مركّبة/AFM ملغى — نظام إيقاف السلندرات غالبًا مو موجود'] : []),
     causes: pct([
-      cause('soft', 'البرمجة ما زالت تتوقع نظام AFM بعد إزالته أو تبديل المكينة', m.afmOff || m.noAFM ? 1.2 : notExpected ? 0.7 : 0.15, 'الكمبيوتر يختبر صولونويدات AFM فقط لأن معايرته تقول إنها موجودة. مكينة LS3 ما فيها هالنظام.'),
+      cause('soft', m.swap ? 'النظام مو موجود في المكينة المركّبة — المعايرة لازم تلغيه' : 'البرمجة ما زالت تتوقع نظام AFM بعد إزالته أو تبديل المكينة', m.afmOff || m.noAFM ? 1.2 : notExpected ? 0.7 : 0.15, 'الكمبيوتر يختبر صولونويدات AFM فقط لأن معايرته تقول إنها موجودة. مكينة LS3 ما فيها هالنظام.'),
       cause('elec', 'فيش أو سلك مجموعة الصولونويدات (VLOM) مفتوح/متآكل', notExpected ? 0.15 : 0.4, 'المجموعة تحت المنيفولد ويوصلها الزيت والحرارة.'),
       cause('elec', 'الصولونويد نفسه', notExpected ? 0.05 : 0.2, 'الملف الداخلي يعطل.'),
       cause('mech', 'مستوى أو ضغط الزيت', 0.1, 'النظام يشتغل بضغط الزيت.'),
@@ -545,8 +545,14 @@ export function analyze(ctx) {
   const X = { ...ctx, plat, mods };
   const codes = [...new Set((ctx.dtcs || []).map(d => d.code))];
   const kinds = {}; for (const d of ctx.dtcs || []) (kinds[d.code] ||= new Set()).add(d.kind);
-  const fam = correlate(ctx);
+  // maker codes with their own template: tyre-pressure sensors, and network-message faults (FTB 08) outside the U codes
+  const tpms = codes.filter(c => describeDtc(c).area === 'tpms');
+  const netMsg = (ctx.dtcs || []).filter(d => !tpms.includes(d.code) && d.code[0] !== 'U' && (d.ftb === 0x08 || describeDtc(d.code).area === 'canmsg'));
+  const own = new Set([...tpms, ...netMsg.map(d => d.code)]);
+  const fam = correlate({ ...ctx, dtcs: (ctx.dtcs || []).filter(d => !own.has(d.code)) });
   const items = [];
+  if (tpms.length) items.push(finish(tpmsTpl(tpms, X), X, null, kinds));
+  if (netMsg.length) items.push(finish(canmsgTpl(netMsg, X), X, null, kinds));
   const sheetFor = code => plat ? gmCircuitFor(code) : circuitFor(code);
   const sameKey = code => { const c = classify(code); return c ? [c.s, c.mode, c.bank, c.sn, c.cyl].join('|') : null; };
   const seen = new Map();
@@ -566,6 +572,7 @@ export function analyze(ctx) {
       else if (c.s === 'o2') r = o2Tpl(c, X, sh, code, codes);
       else if (['inj', 'coil'].includes(c.s) || ['sol', 'vvt'].includes(sd?.type)) r = solTpl(c.s === 'inj' || c.s === 'coil' ? c.s : (sd?.type === 'vvt' ? 'vvt' : c.s), c, X, sh, codes);
       else if (c.s === 'wss') r = wssTpl(code, X);
+      else if (c.s === 'afm') r = afmTpl({ evidence: [] }, X);
       else if (c.s === 'ecm') r = moduleTpl(code, c, X);
       else if (c.s === 'trans') r = transTpl(code, X);
       if (!r) r = genericTpl(code, X, sh);
@@ -598,7 +605,10 @@ export function analyze(ctx) {
   items.sort((a, b) => (b.safety ? 1 : 0) - (a.safety ? 1 : 0) || b.score - a.score);
   return { items, shared, plat, mods, codes };
 }
+// a cause that blames a swap or a tune is shown only on a car that has one (a stock car got «سواب/تيون» before)
+const SWAP_TUNE = /سواب|تيون|المركّب|المكينة المركبة/;
 function finish(it, X, sh, kinds) {
+  if (!(X.mods?.swap || X.mods?.tune) && it.causes?.length) { const kept = it.causes.filter(c => !(c.area === 'soft' && SWAP_TUNE.test(`${c.t} ${c.why || ''}`))); if (kept.length) it = { ...it, causes: pct(kept) }; }
   const perm = it.codes.filter(c => kinds[c] && [...kinds[c]].every(k => k === 'perm'));
   const ev = [...(it.evidence || [])];
   if (perm.length) ev.push(`${perm.join('، ')} «دائم» فقط: تأكّد سابقًا والكمبيوتر ما أعاد اختباره بنجاح بعد — ممكن يكون انصلح`);
@@ -608,6 +618,63 @@ function finish(it, X, sh, kinds) {
     ...it, evidence: ev, path: pathOf(sh), loc: partLoc(sh), sheetTitle: sh?.title, vehicleSheet: !!sh?.vehicle,
     areas, top, score: (it.safety ? 1 : 0) + (top?.p || 0) * 0.5 + (it.codes.length * 0.05),
     tree: it.tree || stepsTree(it.steps || []),
+  };
+}
+// Tyre-pressure sensors (maker codes with area 'tpms'): which wheels, then the usual causes and a test.
+function tpmsTpl(codes, X) {
+  const info = codes.map(c => describeDtc(c));
+  const wheels = info.map(d => d.wheel).filter(Boolean);
+  const learn = info.some(d => !d.wheel);
+  const all4 = wheels.length >= 4;
+  return {
+    title: 'حساسات ضغط الكفرات (TPMS)', codes,
+    evidence: [wheels.length ? `الكفرات اللي حساسها ما يرسل: ${wheels.join('، ')}` : '', learn ? 'فيه كود فشل تعلّم/تسجيل الحساسات' : '', all4 ? 'الأربعة كلها ما ترسل — سبب مشترك أرجح من أربع حساسات خربت مرة وحدة' : ''].filter(Boolean),
+    causes: pct([
+      cause('mod', 'جنوط أو كفرات بدون حساسات، أو حساسات جديدة ما انسجلت', all4 ? 0.4 : 0.15, 'لما تتبدل الجنوط أو الحساسات لازم تنسجل في الكمبيوتر.'),
+      cause('elec', 'بطارية الحساس خلصت أو الحساس تالف', all4 ? 0.1 : 0.45, 'بطارية الحساس داخله وعمرها تقريبًا 5–10 سنوات.'),
+      cause('elec', 'تشويش لاسلكي من أجهزة مضافة (إضاءة LED، كاميرا، جهاز تتبع، شاحن)', 0.15, 'التشويش يمنع إشارة الحساسات توصل للمستقبل.'),
+      cause('elec', 'مستقبل الحساسات (داخل كمبيوتر الهيكل)', all4 ? 0.2 : 0.05, 'إذا كل الحساسات ساكتة مع إنها مسجّلة.'),
+      cause('soft', 'الحساسات تحتاج تسجيل بجهاز TPMS', learn ? 0.2 : 0.05, 'التعلّم التلقائي يحتاج وقوف ~20 دقيقة ثم سواقة فوق ~25 كم/س.'),
+    ]),
+    tree: [
+      N('a', 'ask', 'الجنوط فيها حساسات؟ (الصمام معدني ومثبّت بصامولة، مو صمام مطاط عادي)', { opts: [['فيها', 'b'], ['بدون / مو متأكد', 'e1']] }),
+      end('e1', 'mod', 'الجنوط ما فيها حساسات.', 'ركّب حساسات تناسب السيارة وسجّلها بجهاز TPMS.'),
+      N('b', 'ask', 'الأكواد على الكفرات الأربعة كلها؟', { opts: [['الأربعة', 'c'], ['بعضها', 'e2']] }),
+      end('e2', 'elec', 'حساس الكفر المذكور: بطارية خلصت أو تالف.', 'بدّل الكفر من قدام لورا: إذا انتقل الكود مع الكفر فالحساس هو العطل. بعد أي تبديل سجّل الحساسات.'),
+      N('c', 'ask', 'فيه أجهزة مضافة بالسيارة (LED، كاميرا خلفية، جهاز تتبع، شاحن)؟', { opts: [['نعم', 'e3'], ['لا', 'd']] }),
+      end('e3', 'elec', 'تشويش على إشارة الحساسات.', 'افصل الجهاز المضاف، وقّف 20 دقيقة، ثم سوق 10 دقايق فوق 25 كم/س وأعد القراءة.'),
+      N('d', 'do', 'وقّف السيارة 20 دقيقة، ثم سوق 20 دقيقة فوق 25 كم/س (التعلّم التلقائي)، وبعدها أعد قراءة الأعطال.', { next: 'e4' }),
+      end('e4', 'soft', 'إذا رجعت الأكواد: الحساسات ما انسجلت أو المستقبل فيه خلل.', 'سجّل الحساسات بجهاز TPMS؛ وإذا ما انسجلت افحص المستقبل/كمبيوتر الهيكل عند الوكالة.'),
+    ],
+  };
+}
+// A network message fault inside a computer (FTB 08, e.g. C1613-08): the computer got a wrong or missing message.
+function canmsgTpl(ds, X) {
+  const codes = [...new Set(ds.map(d => d.code))];
+  const historic = ds.every(d => d.status != null && !(d.status & 0x01));
+  const ecmOk = (X.ecus || []).some(e => /7E8/i.test(e.key || e.addr || '') && !['noresp', 'unreach'].includes(e.status));
+  return {
+    title: `${codes.join('، ')}: رسالة شبكة غلط أو مفقودة`, codes,
+    evidence: [
+      ...ds.filter(d => d.ftb != null).map(d => `${d.code}: نوع العطل «${ftbText(d.ftb)}»`),
+      ...ds.filter(d => d.status != null).map(d => `${d.code}: ${dtcStatusText(d.status)}`),
+      ecmOk ? 'كمبيوتر المكينة يرد الحين على المسح' : 'كمبيوتر المكينة ما رد على المسح',
+      X.volt ? `الفولت الحين ${X.volt.toFixed(1)}V` : '',
+    ].filter(Boolean),
+    causes: pct([
+      cause('elec', 'هبوط فولت لحظي (تدوير، بطارية ضعيفة، شبك)', historic ? 0.4 : 0.25, 'الكمبيوترات تفقد رسائل بعض لما يهبط الفولت، فيتسجل الكود ويصير تاريخي.'),
+      cause('elec', 'فيش أو أرضي أحد الكمبيوترات على الشبكة', 0.25, 'رسالة مقطّعة من كمبيوتر فيشه أو أرضيه مرتخي.'),
+      cause('soft', 'برنامج قديم في أحد الكمبيوترات (تحديث عند الوكالة)', 0.2, 'بعض هالأكواد ينحل بتحديث البرنامج.'),
+      cause('elec', 'الكمبيوتر المرسل نفسه', ecmOk ? 0.05 : 0.2, 'نادر بعد استبعاد الكهرباء.'),
+    ]),
+    tree: [
+      N('a', 'ask', historic ? 'الكود تاريخي (مو حاصل الحين). امسح الأعطال وسوق يوم كامل: رجع؟' : 'الكود حاصل الحين. امسحه وأعد القراءة: رجع على طول؟', { opts: [['ما رجع', 'e0'], ['رجع', 'b']] }),
+      end('e0', 'elec', 'كان هبوط فولت أو اتصال لحظي.', 'افحص البطارية وأطرافها، وراقب إذا رجع.'),
+      N('b', 'measure', 'السيارة شغالة: قِس فولت البطارية.', { unit: 'V', expect: 'بين 12.6 و 14.8', judge: x => x >= 12.6 && x <= 14.8 ? { st: 'ok', say: 'الفولت سليم', go: 'c' } : { st: 'bad', say: 'الفولت خارج الطبيعي', go: 'e1' } }),
+      end('e1', 'elec', 'مشكلة شحن أو بطارية تسبب الأكواد.', 'صلّح الشحن/البطارية أول، ثم امسح الأكواد.'),
+      N('c', 'do', 'افحص فيشات وأرضيات الكمبيوتر اللي سجّل الكود والكمبيوتر اللي يرسل له (غالبًا المكينة أو القير).', { next: 'e2' }),
+      end('e2', 'soft', 'الكهرباء سليمة: الأرجح برنامج يحتاج تحديث.', 'اسأل الوكالة عن تحديث برنامج للكمبيوتر اللي سجّل الكود.'),
+    ],
   };
 }
 function moduleTpl(code, c, X) {
