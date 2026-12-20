@@ -1,5 +1,5 @@
 // Shell: navigation, responsive layout, status bar, router, voice control.
-import { $, $$, esc, bus, toast, h, modal, shareFile } from '../common/util.js';
+import { $, $$, esc, bus, toast, h, modal, shareFile, noFaultText } from '../common/util.js';
 import { app, loadLibrary, fullScan, connectDemo, requireConn } from '../scan/core.js';
 import { settings, store } from '../common/store.js';
 import { go, speak } from './nav.js';
@@ -123,8 +123,8 @@ function statusBar() {
 
 /* ---------------- voice control (Arabic) ---------------- */
 const COMMANDS = [
-  { re: /(فحص شامل|افحص|ابدا الفحص|ابدأ الفحص)/, run: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(r.dtcs.length ? `انتهى الفحص. وجدت ${r.dtcs.length} عطل` : 'انتهى الفحص. لا توجد أعطال'); } },
-  { re: /(اقرا|اقرأ|اعطال|أعطال|اكواد|أكواد)/, run: () => { go('codes'); const d = app.allDtcs(); speak(d.length ? 'الأعطال: ' + d.map(x => x.code.split('').join(' ')).join('، ') : app.lastScan ? 'لا توجد أعطال' : 'لم يتم الفحص بعد'); } },
+  { re: /(فحص شامل|افحص|ابدا الفحص|ابدأ الفحص)/, run: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(r.dtcs.length ? `انتهى الفحص. وجدت ${r.dtcs.length} عطل` : 'انتهى الفحص. ' + noFaultText([...app.ecus.values()])); } },
+  { re: /(اقرا|اقرأ|اعطال|أعطال|اكواد|أكواد)/, run: () => { go('codes'); const d = app.allDtcs(); speak(d.length ? 'الأعطال: ' + d.map(x => x.code.split('').join(' ')).join('، ') : app.lastScan ? noFaultText([...app.ecus.values()]) : 'لم يتم الفحص بعد'); } },
   { re: /(بيانات حي|الحيه|الحية|عدادات|عدّادات)/, run: () => go('live') },
   { re: /(جاهزي)/, run: () => { go('ready'); const s = app.readinessSummary(); speak(s || 'لم تقرأ الجاهزية بعد'); } },
   { re: /(فولت|بطاري)/, run: () => speak(app.conn.voltage ? `فولت البطارية ${app.conn.voltage.toFixed(1)}` : 'الفولت غير متاح، القطعة غير متصلة') },

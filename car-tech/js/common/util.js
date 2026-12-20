@@ -27,6 +27,12 @@ export function fmtTime(ms) {
   const s = Math.floor(ms / 1000), m = Math.floor(s / 60);
   return `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
+// «No faults» only for what was actually read: computers that answered but refused or lost the
+// fault request are counted out loud (CLAUDE.md §8).
+export function noFaultText(ecus, base = 'لا توجد أعطال') {
+  const n = (ecus || []).filter(e => e.status === 'partial' || (e.readError && e.status !== 'fault')).length;
+  return n ? `${base} في الكمبيوترات المقروءة · ${n === 1 ? 'كمبيوتر واحد' : n + ' كمبيوترات'} أعطاله غير مقروءة` : base;
+}
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Rejects if the promise has not settled within ms (storage on some phones can stall forever).
 export function withTimeout(p, ms, msg = 'انتهت المهلة') {

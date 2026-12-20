@@ -149,7 +149,11 @@ export function servicesView(c) {
     if (x.kind === 'write') {
       if (!/^([0-9a-f]{2})+$/i.test(String(x.data || '')) || !/^[0-9a-f]{1,4}$/i.test(String(x.id || ''))) { toast('بيانات هذا البند في المكتبة غير صالحة (المعرّف/القيمة يجب أن تكون hex)', 'err'); return; }
       if (!ready()) return;
-      const ok = await confirmAction({ title: x.name, what: `كتابة القيمة <span class="mono">${esc(x.data)}</span> في المعرّف ${esc(x.id)}. ${esc(x.warn || '')}`, reversible: x.reversible ?? null, danger: true, typeWord: 'نفّذ' });
+      let speed = null;
+      try { speed = await preconditions(); } catch (er) { toast(er.message, 'err'); return; }
+      if (speed > 0) { toast('ممنوع أثناء الحركة — أوقف السيارة', 'err'); return; }
+      // the library file is user-supplied: its "reversible" claim is shown as its own claim, never as a fact
+      const ok = await confirmAction({ title: x.name, what: `كتابة القيمة <span class="mono">${esc(x.data)}</span> في المعرّف ${esc(x.id)}. ${esc(x.warn || '')}${x.reversible != null ? ` <span class="dim">(ملف المكتبة يقول إنها ${x.reversible ? 'قابلة' : 'غير قابلة'} للتراجع — غير مؤكّد)</span>` : ''}`, reversible: null, danger: true, typeWord: 'نفّذ' });
       if (!ok) return;
       const r = await op('كتابة بيانات في الكمبيوتر', () => app.mods.writeDid(e.mod, parseInt(x.id, 16), String(x.data).toUpperCase()));
       if (r) toast(r.ok ? 'قبل الكمبيوتر الكتابة' : 'رفض: ' + r.error, r.ok ? 'ok' : 'err');
@@ -187,7 +191,7 @@ export function aiView(c) {
       <div class="row"><textarea id="aQ" style="min-height:52px" placeholder="اكتب سؤالك…"></textarea><button class="btn primary" id="aSend">إرسال</button></div>
       <div class="small dim" style="margin-top:6px">${av.key ? 'يُرسل السؤال مع ملخّص بيانات السيارة إلى Claude عبر مفتاحك (محسوب بالاستخدام ومنفصل عن اشتراك claude.ai).' : '<a href="#/settings">أضف مفتاح Claude API</a> للحصول على إجابات الذكاء الكامل. المفتاح يُحفظ على هذا الجهاز فقط.'}</div></div>
       <div class="card"><h2>مكتبة التشخيصات المحفوظة (${lib.length})</h2><input type="search" id="aS" placeholder="بحث…"><div class="list" id="aLib" style="margin-top:8px;max-height:60vh;overflow:auto"></div></div></div>`;
-    const renderLib = f => { $('#aLib', c).innerHTML = lib.filter(e => !f || (e.q + e.a).includes(f)).slice(0, 50).map(e => `<details class="acc"><summary class="small">${esc(e.q.slice(0, 80))}</summary><div class="acc-body small" style="white-space:pre-wrap">${esc(e.a)}<div class="dim">${fmtDate(e.t)}</div><button class="btn sm ghost" data-del="${e.id}">حذف</button></div></details>`).join('') || '<div class="dim small">لا توجد إجابات محفوظة</div>'; $$('[data-del]', c).forEach(b => b.onclick = async () => { await store.del('ai', b.dataset.del); draw(); }); };
+    const renderLib = f => { $('#aLib', c).innerHTML = lib.filter(e => !f || (e.q + e.a).includes(f)).slice(0, 50).map(e => `<details class="acc"><summary class="small">${esc(e.q.slice(0, 80))}</summary><div class="acc-body small" style="white-space:pre-wrap">${esc(e.a)}<div class="dim">${fmtDate(e.t)}</div><button class="btn sm ghost" data-del="${esc(e.id)}">حذف</button></div></details>`).join('') || '<div class="dim small">لا توجد إجابات محفوظة</div>'; $$('[data-del]', c).forEach(b => b.onclick = async () => { await store.del('ai', b.dataset.del); draw(); }); };
     renderLib(); $('#aS', c).oninput = e => renderLib(e.target.value);
     const ch = $('#aChat', c); ch.scrollTop = 1e9;
     $('#aSend', c).onclick = () => send($('#aQ', c).value);
@@ -232,7 +236,7 @@ export async function reportsView(c) {
     c.innerHTML = `<div class="card glow" style="margin-bottom:16px"><div class="card-head"><h2>تقارير الجلسات — التسجيل التلقائي</h2><span class="sp"></span>
         ${live ? `<span class="badge err">● يسجّل الآن منذ ${dur(Date.now() - live.t)}</span><button class="btn sm danger" id="sStop">أنهِ التسجيل وأصدر التقرير</button>` : app.conn.ready ? '<button class="btn sm" id="sStart">ابدأ التسجيل الآن</button>' : ''}</div>
       <div class="small muted">يبدأ التسجيل لحاله أول ما تسوي فحص للأعطال، ويسجّل كل شي (كل القراءات الحية، الفولت، الأكواد وقت ظهورها واختفائها، كل فحص وعملية ورسالة، نتائج الفحص الموجّه، وسجل القطعة) لين تفصل القطعة — وبعدها يطلع التقرير الشامل لحاله. ينحفظ كل 20 ثانية، فلو انقفل الجوال يطلع التقرير لين آخر لحظة.</div>
-      ${sess.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>البداية</th><th>المدة</th><th>المسافة</th><th>الأكواد</th><th>القيم</th><th>الانتهاء</th><th></th></tr></thead><tbody>${sess.map(x => `<tr><td>${fmtDate(x.t)}${x.demo ? ' <span class="badge">تجريبي</span>' : ''}</td><td>${dur((x.tEnd || x.t) - x.t)}</td><td class="num">${(x.stats?.dist || 0).toFixed(1)} km</td><td>${Object.keys(x.codes || {}).length}</td><td>${(x.stats?.series || []).length}</td><td class="small dim">${esc(x.endedBy || '')}</td><td><div class="btn-row"><button class="btn sm primary" data-sview="${x.id}">عرض</button><button class="btn sm" data-sshare="${x.id}">مشاركة</button><button class="btn sm ghost" data-sdel="${x.id}">حذف</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="small dim" style="margin-top:8px">ما فيه تقارير جلسات بعد — تطلع هنا بعد أول فحص وفصل للقطعة.</div>'}</div>
+      ${sess.length ? `<div class="tbl-wrap" style="margin-top:10px"><table class="tbl"><thead><tr><th>البداية</th><th>المدة</th><th>المسافة</th><th>الأكواد</th><th>القيم</th><th>الانتهاء</th><th></th></tr></thead><tbody>${sess.map(x => `<tr><td>${fmtDate(x.t)}${x.demo ? ' <span class="badge">تجريبي</span>' : ''}</td><td>${dur((x.tEnd || x.t) - x.t)}</td><td class="num">${(x.stats?.dist || 0).toFixed(1)} km</td><td>${Object.keys(x.codes || {}).length}</td><td>${(x.stats?.series || []).length}</td><td class="small dim">${esc(x.endedBy || '')}</td><td><div class="btn-row"><button class="btn sm primary" data-sview="${esc(x.id)}">عرض</button><button class="btn sm" data-sshare="${esc(x.id)}">مشاركة</button><button class="btn sm ghost" data-sdel="${esc(x.id)}">حذف</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="small dim" style="margin-top:8px">ما فيه تقارير جلسات بعد — تطلع هنا بعد أول فحص وفصل للقطعة.</div>'}</div>
     <div class="grid g2"><div class="card glow"><h2>تقرير الحالة الحالية</h2><p class="small muted">تقرير HTML مستقل يُفتح على أي جهاز بدون إنترنت: السيارة، الأعطال لكل كمبيوتر، الجاهزية، لقطة الحظة، الترجيح، والصور الموثّقة.</p>
       <label class="chk small"><input type="checkbox" id="rPh" ${photos.length ? 'checked' : ''}> إرفاق الصور الموثّقة (${photos.length})</label>
       <div class="btn-row"><button class="btn primary" id="rNow" ${app.ecus.size ? '' : 'disabled'}>إنشاء ومشاركة</button><button class="btn" id="rDl" ${app.ecus.size ? '' : 'disabled'}>تنزيل</button></div>${app.ecus.size ? '' : '<div class="small dim">اتصل وافحص أولًا، أو اختر فحصًا محفوظًا من السجل.</div>'}</div>
@@ -281,7 +285,7 @@ export function settingsView(c) {
     const SR = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
     c.innerHTML = `<div class="grid g2">
     <div class="card"><h2>الفني الذكي (Claude API)</h2>
-      <label class="f">مفتاح Claude API</label><div class="row"><input type="password" id="kKey" value="${esc(s.apiKey)}" placeholder="sk-ant-…" autocomplete="off"><button class="btn sm" id="kShow">إظهار</button></div>
+      <label class="f">مفتاح Claude API</label><div class="row"><input type="password" id="kKey" placeholder="sk-ant-…" autocomplete="off"><button class="btn sm" id="kShow">إظهار</button></div>
       <div class="small dim">يُحفظ على هذا الجهاز فقط ولا يُرسل إلا إلى Anthropic عند السؤال. الاستخدام محسوب على حساب API (منفصل عن اشتراك claude.ai).</div>
       <label class="f">النموذج</label><select id="kModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (موصى به — متوازن)'], ['claude-opus-5-5', 'Claude Opus 5.5 (الأقوى — أعلى تكلفة)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (الأسرع — أقل تكلفة)']].map(([v, l]) => `<option value="${v}" ${s.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="kOn" ${s.aiOn ? 'checked' : ''}> تفعيل Claude عند توفّر الإنترنت</label>
@@ -299,7 +303,7 @@ export function settingsView(c) {
     <div class="card"><h2>المكتبة المرجعية (قابلة للتوسّع)</h2>
       <div class="small muted">أضف ملفات JSON فيها: أسماء كمبيوترات بعناوينها، روتينات/اختبارات/تهيئات بأسمائها وتحذيراتها، شروحات أكواد خاصة بالمصنّع، ومخططات كهربائية. كل ما يأتي منها يُعلَّم «أفضل جهد».</div>
       <div class="btn-row" style="margin-top:8px"><label class="btn">استيراد ملف<input type="file" accept=".json,application/json" id="lImp" hidden></label><button class="btn ghost" id="lTpl">تنزيل قالب فارغ</button></div>
-      <div class="list" style="margin-top:8px">${libs.map(l => `<div class="row small"><span style="flex:1">${esc(l.name)}</span><span class="dim">${fmtDate(l.t)}</span><button class="btn sm ghost" data-ldel="${l.id}">حذف</button></div>`).join('') || '<div class="dim small">لا توجد مكتبات مضافة — يُستخدم الأساس المدمج فقط.</div>'}</div></div>
+      <div class="list" style="margin-top:8px">${libs.map(l => `<div class="row small"><span style="flex:1">${esc(l.name)}</span><span class="dim">${fmtDate(l.t)}</span><button class="btn sm ghost" data-ldel="${esc(l.id)}">حذف</button></div>`).join('') || '<div class="dim small">لا توجد مكتبات مضافة — يُستخدم الأساس المدمج فقط.</div>'}</div></div>
     <div class="card"><h2>قراءات لوفي (ملفات INI)</h2>
       <div class="small muted">ملفات عدّاد لوفي (أي ماركة): كل ملف قراءة خاصة ($22). التطبيق يقرا القراءات هذي في الجلسة الحية، وأي قراءة ما ترد عليها السيارة تنشال لحالها. كلها «تقديري». أوامر القراءة بس تنقبل.</div>
       <div class="btn-row" style="margin-top:8px"><label class="btn">استيراد ملفات INI<input type="file" accept=".ini,.INI" multiple id="luImp" hidden></label>${(s.lufiPids || []).length ? '<button class="btn ghost" id="luDel">حذف الكل</button>' : ''}</div>
@@ -312,6 +316,7 @@ export function settingsView(c) {
       <li>الوظائف المحمية بمفتاح أمان (seed/key) غير متاحة ويُقال ذلك بوضوح.</li>
       <li>جاهزية لـ SAE J1979-2 (OBDonUDS): يُكتشف تلقائيًا إن لم ترد السيارة على OBD التقليدي ${conf('best')}.</li>
       <li>البرمجة والفلاشة خارج النطاق (أدوات منفصلة مثل HP Tuners / J2534).</li></ul></div></div>`;
+    $('#kKey', c).value = s.apiKey || ''; // set as a property: the key never sits in the page's HTML
     $('#kShow', c).onclick = () => { const i = $('#kKey', c); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#kSave', c).onclick = () => { saveSettings({ apiKey: $('#kKey', c).value.trim(), model: $('#kModel', c).value, aiOn: $('#kOn', c).checked }); toast('تم الحفظ', 'ok'); };
     $('#kTest', c).onclick = async e => {
@@ -357,7 +362,7 @@ export function settingsView(c) {
         let n = 0, skipped = 0;
         for (const s2 of ['scans', 'trips', 'ai', 'photos', 'vehicles', 'library', 'sessions']) {
           for (const r of Array.isArray(o[s2]) ? o[s2] : []) {
-            if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !r.id) { skipped++; continue; }
+            if (!r || typeof r !== 'object' || typeof r.id !== 'string' || !/^[\w-]{1,64}$/.test(r.id)) { skipped++; continue; } // ids land in attributes: simple ones only
             if (s2 === 'sessions' && (typeof r.t !== 'number' || typeof r.series !== 'object' || !Array.isArray(r.events))) { skipped++; continue; }
             if (s2 === 'photos' && !safeImg(r.data)) { skipped++; continue; }
             await store.put(s2, r); n++;

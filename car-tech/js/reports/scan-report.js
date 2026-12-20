@@ -1,5 +1,5 @@
 // Standalone HTML reports (open anywhere, no internet needed).
-import { esc, fmtDate, fmtTime, safeImg } from '../common/util.js';
+import { esc, fmtDate, fmtTime, safeImg, noFaultText } from '../common/util.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 
@@ -19,13 +19,13 @@ export function scanReportHtml(s, diag = []) {
   const K = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
   let h = head('تقرير فحص السيارة', s.demo) + vehicle(s.vehicle);
   h += `<div class="card">تاريخ الفحص: ${fmtDate(s.t)} · البروتوكول: ${esc(s.protocol || '—')} · فولت البطارية: ${s.voltage ? s.voltage.toFixed(2) + 'V' : '—'}</div>`;
-  h += `<h2>ملخّص</h2><div class="card">إجمالي الأعطال: <b class="${(s.dtcs || []).length ? 'bad' : 'ok'}">${(s.dtcs || []).length}</b> · الكمبيوترات التي ترد: ${(s.ecus || []).filter(e => !['noresp', 'unreach'].includes(e.status)).length}</div>`;
+  h += `<h2>ملخّص</h2><div class="card">إجمالي الأعطال: <b class="${(s.dtcs || []).length ? 'bad' : 'ok'}">${(s.dtcs || []).length}</b> · الكمبيوترات التي ترد: ${(s.ecus || []).filter(e => !['noresp', 'unreach'].includes(e.status)).length}${(s.dtcs || []).length ? '' : ` · ${esc(noFaultText(s.ecus))}`}</div>`;
   h += '<h2>الكمبيوترات والأعطال</h2>';
   for (const e of s.ecus || []) {
     const codes = [...['stored', 'pending', 'perm'].flatMap(k => (e.dtcs?.[k] || []).map(c => ({ c, k }))), ...(e.dtcs?.mfr || []).map(d => ({ c: d.code, k: d.kind, mfr: true }))];
     const st = { ok: '<span class="ok">سليم</span>', fault: '<span class="bad">فيه عطل</span>', noresp: '<span class="dim">لا يرد</span>', unreach: '<span class="dim">خارج الوصول</span>', partial: '<span class="warn">يرد — قراءة محدودة</span>' }[e.status] || '';
     h += `<div class="card"><b>${esc(e.name)}</b> <span class="mono dim">${esc(e.addr || '')}</span> — ${st} <span class="tag">${CONF[e.conf] || ''}</span>`;
-    if (codes.length) h += `<table><tr><th>الكود</th><th>الحالة</th><th>الشرح</th></tr>${codes.map(x => { const d = describeDtc(x.c); return `<tr><td class="mono">${esc(x.c)}</td><td>${K[x.k] || x.k}${x.mfr ? ' (المصنّع)' : ''}</td><td>${esc(d.text)} <span class="tag">${CONF[d.conf]}</span></td></tr>`; }).join('')}</table>`;
+    if (codes.length) h += `<table><tr><th>الكود</th><th>الحالة</th><th>الشرح</th></tr>${codes.map(x => { const d = describeDtc(x.c); return `<tr><td class="mono">${esc(x.c)}</td><td>${K[x.k] || esc(x.k)}${x.mfr ? ' (المصنّع)' : ''}</td><td>${esc(d.text)} <span class="tag">${CONF[d.conf]}</span></td></tr>`; }).join('')}</table>`;
     if (e.note) h += `<div class="dim">${esc(e.note)}</div>`;
     if (e.readError) h += `<div class="warn">${esc(e.readError)}</div>`;
     h += '</div>';

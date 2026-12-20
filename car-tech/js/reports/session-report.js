@@ -5,7 +5,7 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
-import { esc, fmtDate } from '../common/util.js';
+import { esc, fmtDate, noFaultText } from '../common/util.js';
 import { describeDtc, setDtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
@@ -158,14 +158,14 @@ export function sessionReportHtml(r) {
     for (const x0 of r.idents || []) { const x = { ...x0, fields: clean(x0.fields || []) }; h += `<div class="card"><b>${esc(x.name)}</b> <span class="mono dim">${esc(addrOf(x))}</span>${x.fields.length ? `<table>${x.fields.map(([k, val]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(val)}</td></tr>`).join('')}</table>` : '<div class="dim">ما رد على طلبات الهوية.</div>'}</div>`; }
     for (const x of m9) {
       const rows = [x.vin && ['رقم الهيكل (Mode 9)', x.vin], x.ecuName && ['اسم الكمبيوتر', x.ecuName], x.calid?.length && ['أرقام المعايرة (CALID)', x.calid.join(' · ')], x.cvn?.length && ['أرقام التحقق من البرمجة (CVN)', x.cvn.join(' · ')], x.esn && ['الرقم التسلسلي', x.esn]].filter(Boolean);
-      h += `<div class="card"><b>معلومات Mode 9</b> <span class="mono dim">${esc(x.ecu)}</span><table>${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(val)}</td></tr>`).join('')}</table>${x.ipt?.length ? `<details><summary>عدّادات أداء الاختبارات (IPT)</summary><table>${x.ipt.map(i => `<tr><td class="mono">${esc(i.k)}</td><td class="mono">${i.v}</td></tr>`).join('')}</table></details>` : ''}</div>`;
+      h += `<div class="card"><b>معلومات Mode 9</b> <span class="mono dim">${esc(x.ecu)}</span><table>${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(val)}</td></tr>`).join('')}</table>${x.ipt?.length ? `<details><summary>عدّادات أداء الاختبارات (IPT)</summary><table>${x.ipt.map(i => `<tr><td class="mono">${esc(i.k)}</td><td class="mono">${esc(i.v)}</td></tr>`).join('')}</table></details>` : ''}</div>`;
     }
     h += '<div class="dim">أرقام المعايرة والتحقق تتغير مع كل برمجة/تيون — تفيد لو تبي تعرف هل الكمبيوتر مبرمج من جديد.</div>';
   }
 
   // ---------- 3. codes ----------
   h += '<h2>الأعطال خلال الجلسة</h2>';
-  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="card ok">ما ظهر أي كود عطل خلال الجلسة.</div>';
+  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : `<div class="card ok">${esc(noFaultText(((r.scans || []).at(-1) || r.final)?.ecus, 'ما ظهر أي كود عطل خلال الجلسة'))}.</div>`;
 
   // ---------- 4. analysis ----------
   if (r.analysis?.items?.length) {
@@ -252,7 +252,7 @@ export function sessionReportHtml(r) {
     const rd = (lastScan.readiness || []).filter(x => x && Array.isArray(x.mons));
     if (rd.length) {
       const a = combineReadiness(rd.map(x => [x.ecu, x])), st = readinessStats(a);
-      h += `<h3>الجاهزية (اختبارات الانبعاثات)</h3><div class="card">لمبة المكينة: ${a.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}${a.dtcCount != null ? ` · عدد الأكواد حسب الكمبيوتر: ${a.dtcCount}` : ''} · المكتمل ${st.ready}/${st.total}${st.notReady.length ? ` · غير جاهز: ${esc(st.notReady.map(x => x.name).join('، '))}` : ''}</div>`;
+      h += `<h3>الجاهزية (اختبارات الانبعاثات)</h3><div class="card">لمبة المكينة: ${a.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}${a.dtcCount != null ? ` · عدد الأكواد حسب الكمبيوتر: ${Number(a.dtcCount) || 0}` : ''} · المكتمل ${st.ready}/${st.total}${st.notReady.length ? ` · غير جاهز: ${esc(st.notReady.map(x => x.name).join('، '))}` : ''}</div>`;
       for (const x of rd) h += `<div class="card"><b>${esc(x.ecu)}</b>${x.mil != null ? ` — اللمبة ${x.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}` : ''}<table>${x.mons.map(mo => `<tr><td>${esc(mo.name)}</td><td>${!mo.sup ? '<span class="dim">غير موجود</span>' : mo.ready ? '<span class="ok">مكتمل</span>' : '<span class="warn">غير مكتمل</span>'}</td></tr>`).join('')}</table></div>`;
     }
     const ff = (lastScan.freeze || []).filter(f => f.items?.length);
@@ -271,10 +271,10 @@ export function sessionReportHtml(r) {
   }
 
   // ---------- 8. timeline ----------
-  h += `<h2>سجل الأحداث (${(r.events || []).length})</h2><div class="card" style="max-height:600px;overflow:auto"><table><tr><th>الوقت</th><th></th><th>الحدث</th></tr>${(r.events || []).map(e => `<tr><td class="mono">${clock(e.t)}</td><td class="mono dim">${rel(e.t, t0)}</td><td class="${e.kind || ''}">${esc(e.text)}</td></tr>`).join('')}</table></div>`;
+  h += `<h2>سجل الأحداث (${(r.events || []).length})</h2><div class="card" style="max-height:600px;overflow:auto"><table><tr><th>الوقت</th><th></th><th>الحدث</th></tr>${(r.events || []).map(e => `<tr><td class="mono">${clock(e.t)}</td><td class="mono dim">${rel(e.t, t0)}</td><td class="${esc(e.kind || '')}">${esc(e.text)}</td></tr>`).join('')}</table></div>`;
 
   // ---------- 9. adapter log ----------
-  h += `<h2>سجل القطعة</h2><div class="card">إجمالي سطور الاتصال: ${r.logCount || 0}${Object.keys(r.logErr || {}).length ? ` · ردود: ${esc(Object.entries(r.logErr).map(([k, n]) => `${k}×${n}`).join('، '))}<div class="dim">«NO DATA» أثناء مسح العناوين عادي: معناه ما فيه كمبيوتر على العنوان اللي انسأل.</div>` : ' · بدون ردود خطأ'}
+  h += `<h2>سجل القطعة</h2><div class="card">إجمالي سطور الاتصال: ${Number(r.logCount) || 0}${Object.keys(r.logErr || {}).length ? ` · ردود: ${esc(Object.entries(r.logErr).map(([k, n]) => `${k}×${n}`).join('، '))}<div class="dim">«NO DATA» أثناء مسح العناوين عادي: معناه ما فيه كمبيوتر على العنوان اللي انسأل.</div>` : ' · بدون ردود خطأ'}
     ${(() => { const fmt = L => esc(L.map(([t, l]) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}.${String(d.getMilliseconds()).padStart(3, '0')}  ${l}`; }).join('\n'));
       const head = r.logHead || [], tail = r.log || [], skipped = (r.logCount || 0) - head.length - tail.length;
       return (head.length ? `<details><summary>أول ${head.length} سطر (الاتصال والفحص)</summary><div class="log">${fmt(head)}</div></details>` : '')
@@ -285,7 +285,7 @@ export function sessionReportHtml(r) {
     <li>كمبيوترات الشبكة البطيئة (طرف 1 في فيش الفحص) — في شاحنات جنرال موتورز: الوسائد الهوائية، العدادات، المكيف، الراديو، منع السرقة — ما يوصلها محوّل ELM327، فأكوادها وقراءاتها غير موجودة هنا (يحتاج قطعة فيها SW-CAN).</li>
     <li>حساس تيار البطارية على الكيبل السالب يقراه كمبيوتر الهيكل فقط ولا يطلع على الفيش.</li>
     <li>القراءات تُسجّل بالتناوب: الأساسية تقريبًا كل ثانية والباقي كل عدة ثوانٍ، وتُحفظ القيمة عند تغيّرها أو كل 5 ثوانٍ.</li>
-    ${r.gmCount != null ? `<li>قراءات جنرال موتورز الخاصة اللي ردّت عليها السيارة: ${r.gmCount}. اللي ما ردّت عليه السيارة ما يظهر.</li>` : ''}
+    ${r.gmCount != null ? `<li>قراءات جنرال موتورز الخاصة اللي ردّت عليها السيارة: ${Number(r.gmCount) || 0}. اللي ما ردّت عليه السيارة ما يظهر.</li>` : ''}
     <li>إذا انقفلت الشاشة أو انقطع البلوتوث يتوقف التسجيل وقتها (يظهر في سجل الأحداث).</li></ul></div>`;
 
   // ---------- 10. raw data ----------
@@ -303,7 +303,7 @@ export function openReport(html, onShare) {
   const old = document.getElementById('repViewer'); old?.remove();
   const d = document.createElement('div');
   d.id = 'repViewer'; d.className = 'rep-viewer';
-  d.innerHTML = `<div class="rep-bar"><b>التقرير</b><span class="sp" style="flex:1"></span>${onShare ? '<button class="btn sm primary" data-share>مشاركة / حفظ</button>' : ''}<button class="btn sm" data-close>إغلاق</button></div><iframe title="التقرير"></iframe>`;
+  d.innerHTML = `<div class="rep-bar"><b>التقرير</b><span class="sp" style="flex:1"></span>${onShare ? '<button class="btn sm primary" data-share>مشاركة / حفظ</button>' : ''}<button class="btn sm" data-close>إغلاق</button></div><iframe title="التقرير" sandbox="allow-downloads allow-popups"></iframe>`;
   document.body.appendChild(d);
   d.querySelector('iframe').srcdoc = html;
   // closes with its button, Escape, or when the person moves to another page

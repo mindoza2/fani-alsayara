@@ -25,6 +25,7 @@ export const SIDS = {
   0x3e: 'إبقاء الجلسة (Tester Present)', 0x85: 'التحكم بتسجيل الأعطال', 0x18: 'قراءة الأعطال (KWP2000)', 0x1a: 'قراءة تعريف الكمبيوتر (KWP/GMLAN)', 0x21: 'قراءة بيانات محلية (KWP)',
   0x30: 'تحكم مدخلات/مخرجات محلي (KWP)', 0x3b: 'كتابة بيانات محلية (KWP/GMLAN)', 0xa9: 'قراءة معلومات تشخيص (GMLAN)', 0xae: 'التحكم بجهاز (GMLAN)', 0x34: 'طلب تنزيل (برمجة)', 0x36: 'نقل بيانات (برمجة)',
 };
+const PROBE_SAFE = new Set([0x19, 0x22, 0x23, 0x3e, 0x18, 0x1a, 0x21, 0xa9]);
 export function nrcText(n) { return NRC[n] || `رمز رفض 0x${hex2(n)}`; }
 
 
@@ -44,6 +45,8 @@ export class ModuleLayer {
     const total = ranges.reduce((s, r) => s + (r.to - r.from + 1), 0);
     let done = 0; const found = [];
     elm._auto = false; // receive filters below replace automatic receive until reset
+    // filters and timing go back whatever happens (a throw mid-scan used to leave ATCF/ATCM on → NO DATA)
+    try {
     await elm.at('ST19'); // ~100ms timeout per probe
     for (const r of ranges) {
       await this._rangeFilter(r.from + r.off, r.to + r.off);
@@ -57,8 +60,7 @@ export class ModuleLayer {
         if (m) found.push({ req, res: req + r.off, range: r.id, conf: r.conf, gm: m.neg && m.sid === 0x3e && (m.nrc === 0x12 || m.nrc === 0x13) });
       }
     }
-    await elm.at('CRA'); await elm.at('ST32'); await elm.at('AR');
-    elm.curHeader = null;
+    } finally { await elm.at('CRA'); await elm.at('ST32'); await elm.at('AR'); elm.curHeader = null; }
     for (const f of found) { if (this.cancel) break; f.ident = await this.identify(f); }
     await elm.clearPhysical(); await elm.functional();
     return { found, cancelled: this.cancel };
@@ -113,8 +115,9 @@ export class ModuleLayer {
     if (m && !m.neg && m.bytes[0] === 0x59) {
       const out = []; const b = m.bytes;
       for (let i = 3; i + 3 < b.length; i += 4) {
-        const st = b[i + 3]; if (!st) continue;
-        out.push({ code: dtcFromBytes(b[i], b[i + 1]), ftb: b[i + 2], status: st, kind: st & 0x08 ? 'stored' : st & 0x04 ? 'pending' : 'history', mil: !!(st & 0x80), active: !!(st & 1) });
+        // only "test not completed" bits (0x10/0x40) = no fault at all; failing now (0x01/0x02) is pending, not past
+        const st = b[i + 3]; if (!(st & 0xaf)) continue;
+        out.push({ code: dtcFromBytes(b[i], b[i + 1]), ftb: b[i + 2], status: st, kind: st & 0x08 ? 'stored' : st & 0x07 ? 'pending' : 'history', mil: !!(st & 0x80), active: !!(st & 1) });
       }
       return { proto: 'UDS', dtcs: out };
     }
@@ -138,12 +141,15 @@ export class ModuleLayer {
     return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد على أمر المسح' };
   }
   // Probe which services the module exposes: NRC 0x11 → not supported; anything else → exists.
+  // Only read services are probed: on GMLAN/KWP a bare byte such as 28 or 14 is already a complete
+  // state-changing request, so those are listed as not probed instead of being sent.
   async discoverServices(mod, onProgress = () => {}) {
     await this._to(mod);
     const out = []; const sids = Object.keys(SIDS).map(Number).filter(s => s !== 0x34 && s !== 0x36);
     let i = 0;
     for (const sid of sids) {
       onProgress(++i / sids.length);
+      if (!PROBE_SAFE.has(sid)) { out.push({ sid, name: SIDS[sid], st: 'unknown', why: 'لم يُفحص — مجرد إرساله يغيّر حالة الكمبيوتر' }); continue; }
       const { m } = await this._req(mod, hex2(sid), 1500);
       let st = 'unknown', why = 'لا رد';
       if (m) {
@@ -158,7 +164,8 @@ export class ModuleLayer {
   async security(mod) {
     await this._to(mod);
     await this._req(mod, '1003', 2000);
-    const { m } = await this._req(mod, '2701', 2500);
+    let m;
+    try { ({ m } = await this._req(mod, '2701', 2500)); } finally { await this._req(mod, '1001', 2000); }
     if (!m) return { state: 'unknown', text: 'لا رد على طلب الوصول الأمني' };
     if (m.neg) return { state: m.nrc === 0x11 || m.nrc === 0x12 ? 'none' : 'locked', text: nrcText(m.nrc) };
     const seed = m.bytes.slice(2);
@@ -195,15 +202,17 @@ export class ModuleLayer {
     const found = []; const n = to - from + 1;
     let k = 0, lastTp = Date.now();
     await this._req(mod, '1003', 2000);
-    for (let id = from; id <= to; id++) {
-      if (this.cancel) break;
-      onProgress(++k / n, '0x' + hex4(id));
-      const req = mk(id); if (!req) continue;
-      const { m } = await this._req(mod, req, 1200);
-      const j = judge(m);
-      if (j) found.push({ id, result: j, name: STD_DIDS[id] || null });
-      if (Date.now() - lastTp > 2000) { await this._req(mod, '3E00', 800); lastTp = Date.now(); }
-    }
+    try {
+      for (let id = from; id <= to; id++) {
+        if (this.cancel) break;
+        onProgress(++k / n, '0x' + hex4(id));
+        const req = mk(id); if (!req) continue;
+        const { m } = await this._req(mod, req, 1200);
+        const j = judge(m);
+        if (j) found.push({ id, result: j, name: STD_DIDS[id] || null });
+        if (Date.now() - lastTp > 2000) { await this._req(mod, '3E00', 800); lastTp = Date.now(); }
+      }
+    } finally { await this._req(mod, '1001', 2000); }
     return { found, cancelled: this.cancel };
   }
   async session(mod, s = 0x03) { await this._to(mod); const { m } = await this._req(mod, '10' + hex2(s), 2500); return m && !m.neg ? { ok: true } : { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد' }; }
@@ -211,31 +220,38 @@ export class ModuleLayer {
     const bl = routineBlocked(rid); if (bl) return { ok: false, error: bl };
     await this._to(mod);
     await this._req(mod, '1003', 2500);
-    const { m } = await this._req(mod, '3101' + hex4(rid) + params, 10000);
-    if (m && !m.neg && m.bytes[0] === 0x71) {
-      await sleep(500);
-      const r2 = await this._req(mod, '3103' + hex4(rid), 4000);
-      return { ok: true, data: m.bytes.slice(4).map(hex2).join(' '), result: r2.m && !r2.m.neg ? r2.m.bytes.slice(4).map(hex2).join(' ') : null };
-    }
-    return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+    try {
+      const { m } = await this._req(mod, '3101' + hex4(rid) + params, 10000);
+      if (m && !m.neg && m.bytes[0] === 0x71) {
+        await sleep(500);
+        const r2 = await this._req(mod, '3103' + hex4(rid), 4000);
+        return { ok: true, data: m.bytes.slice(4).map(hex2).join(' '), result: r2.m && !r2.m.neg ? r2.m.bytes.slice(4).map(hex2).join(' ') : null };
+      }
+      return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+    } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)
   }
   async ioControl(mod, did, stateHex, seconds = 5) {
     await this._to(mod);
     await this._req(mod, '1003', 2500);
-    const { m } = await this._req(mod, '2F' + hex4(did) + '03' + stateHex, 4000);
-    if (!(m && !m.neg && m.bytes[0] === 0x6f)) return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
-    const t0 = Date.now();
-    while (Date.now() - t0 < seconds * 1000) { await sleep(1500); await this._req(mod, '3E00', 800); }
-    const back = await this._req(mod, '2F' + hex4(did) + '00', 3000);
-    return { ok: true, returned: !!(back.m && !back.m.neg) };
+    try {
+      const { m } = await this._req(mod, '2F' + hex4(did) + '03' + stateHex, 4000);
+      if (!(m && !m.neg && m.bytes[0] === 0x6f)) return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+      const t0 = Date.now();
+      while (Date.now() - t0 < seconds * 1000) { await sleep(1500); await this._req(mod, '3E00', 800); }
+      const back = await this._req(mod, '2F' + hex4(did) + '00', 3000);
+      return { ok: true, returned: !!(back.m && !back.m.neg) };
+    } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)
   }
   async writeDid(mod, did, dataHex) {
     await this._to(mod);
     await this._req(mod, '1003', 2500);
-    const { m } = await this._req(mod, '2E' + hex4(did) + dataHex, 5000);
-    if (m && !m.neg && m.bytes[0] === 0x6e) return { ok: true };
-    return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+    try {
+      const { m } = await this._req(mod, '2E' + hex4(did) + dataHex, 5000);
+      if (m && !m.neg && m.bytes[0] === 0x6e) return { ok: true };
+      return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+    } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)
   }
+
   async done() { await this.elm.clearPhysical(); }
 }
 // The first readable run only: some computers pad the text with zeros and leftover bytes after it.

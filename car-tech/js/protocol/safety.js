@@ -14,20 +14,24 @@ const TERM_DANGER = {
   0x11: 'إعادة تشغيل كمبيوتر', 0x14: 'مسح أعطال', 0x27: 'طلب وصول أمني', 0x28: 'إيقاف/تشغيل اتصال الكمبيوترات ببعضها',
   0x2e: 'كتابة بيانات في الكمبيوتر (تهيئة/ترميز)', 0x2f: 'تشغيل قطعة مباشرة', 0x31: 'تشغيل روتين في الكمبيوتر', 0x3b: 'كتابة بيانات (KWP/GMLAN)',
   0x85: 'إيقاف/تشغيل تسجيل الأعطال', 0xae: 'التحكم بجهاز (GMLAN)',
+  0x30: 'تشغيل قطعة مباشرة (KWP)', 0x39: 'تغيير بيانات تعريف الكمبيوتر (KWP)', 0x3a: 'كتابة بيانات (KWP)',
+  0x84: 'نقل بيانات مؤمّن', 0x87: 'تغيير سرعة اتصال الكمبيوتر',
 };
 export function terminalCheck(cmd) {
   if (cmd.startsWith('AT')) {
     const a = cmd.slice(2);
-    if (/^(MA$|MR|MT|PP(?!S$)|BR[DT]|LP$|SD)/.test(a)) return { block: 'هذا الأمر يغيّر إعدادات القطعة الدائمة أو يوقفها عن الرد (مراقبة مستمرة / سرعة الاتصال / وضع النوم) — غير مسموح من هنا' };
+    // CAF0: with auto-formatting off the first byte typed is a length, so the checks below would read the wrong service
+    if (/^(MA$|MR|MT|PP(?!S$)|BR[DT]|LP$|SD|CAF0)/.test(a)) return { block: 'هذا الأمر يغيّر إعدادات القطعة الدائمة أو يوقفها عن الرد (مراقبة مستمرة / سرعة الاتصال / وضع النوم) — غير مسموح من هنا' };
     return { dirty: !/^(I|@1|@2|RV|DP|DPN|CS|BD|PPS|IGN|RD)$/.test(a) };
   }
   if (cmd.startsWith('ST')) {
     if (/^ST(S?BR|SL)/.test(cmd)) return { block: 'أوامر سرعة الاتصال والنوم لشريحة STN غير مسموحة من هنا' };
     return { dirty: !/^ST(DI|I)$/.test(cmd) };
   }
-  if (!/^([0-9A-F]{2})+$/.test(cmd)) return {};
+  // whole bytes only: ELM327 reads one extra hex digit as a response count and still sends the bytes before it
+  if (!/^([0-9A-F]{2})+$/.test(cmd)) return { block: 'اكتب الأمر بايتات كاملة (خانتين لكل بايت) — غير ذلك لا يُرسل' };
   const b = cmd.match(/../g).map(x => parseInt(x, 16)), sid = b[0];
-  if ([0x34, 0x35, 0x36, 0x37, 0x3d, 0xa5].includes(sid) || (sid === 0x10 && b[1] === 0x02)) return { block: 'أوامر البرمجة وكتابة الذاكرة خارج نطاق هذا البرنامج — محظورة' };
+  if ([0x34, 0x35, 0x36, 0x37, 0x3d, 0xa5].includes(sid) || sid === 0x38 || (sid === 0x10 && [0x02, 0x82, 0x85].includes(b[1]))) return { block: 'أوامر البرمجة وكتابة الذاكرة خارج نطاق هذا البرنامج — محظورة' };
   if (sid === 0x31 && b.length >= 4) { const bl = routineBlocked((b[2] << 8) | b[3]); if (bl) return { block: bl }; }
   return TERM_DANGER[sid] ? { danger: TERM_DANGER[sid] } : {};
 }

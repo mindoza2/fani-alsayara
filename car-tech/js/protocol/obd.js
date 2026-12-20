@@ -315,7 +315,7 @@ export class Obd {
     const r = await this.elm.request(mode, 8000);
     const want = parseInt(mode, 16) + 0x40;
     for (const m of r.msgs) {
-      if (m.neg) { out.set(m.ecu, out.get(m.ecu) || []); continue; }
+      if (m.neg) continue; // a refusal is not an empty list: the computer stays "not answered" (CLAUDE.md §8)
       if (m.bytes[0] !== want) continue;
       const prev = out.get(m.ecu) || [];
       out.set(m.ecu, [...new Set([...prev, ...parseDtcList(m.bytes, this.isCan)])]);

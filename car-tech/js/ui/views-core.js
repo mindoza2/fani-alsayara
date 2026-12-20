@@ -4,7 +4,7 @@ import { startLive, stopLive } from '../live/poll.js';
 import { terminalCheck } from '../protocol/safety.js';
 import { MAKES } from '../makes/index.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
-import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from '../common/util.js';
+import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, noFaultText } from '../common/util.js';
 import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, requireConn } from '../scan/core.js';
 import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';
@@ -262,7 +262,7 @@ export function mapView(c) {
       ${ident.map(([k, v]) => `<dt>${esc(names[k] || k)}</dt><dd class="mono">${esc(v)}</dd>`).join('')}
       ${e.pids ? `<dt>قيم قياسية مدعومة</dt><dd>${e.pids.size}</dd>` : ''}</dl>
       ${e.note ? `<div class="hint" style="margin-top:10px">${esc(e.note)}</div>` : ''}${e.readError ? `<div class="warn" style="margin-top:10px">${esc(e.readError)}</div>` : ''}
-      <div style="margin-top:10px">${dtcListOf(e) || (e.ghost || e.status === 'unreach' ? '' : '<div class="ok-box">لا توجد أعطال مسجّلة في هذا الكمبيوتر</div>')}</div>${moduleWiringHtml(e)}</div>`;
+      <div style="margin-top:10px">${dtcListOf(e) || (e.ghost || e.status === 'unreach' || e.status === 'partial' || e.readError ? '' : '<div class="ok-box">لا توجد أعطال مسجّلة في هذا الكمبيوتر</div>')}</div>${moduleWiringHtml(e)}</div>`;
     $('#dRe', box)?.addEventListener('click', async ev => { ev.currentTarget.disabled = true; try { await rereadVerified(e); toast('تمت إعادة القراءة', 'ok'); } catch (er) { toast(er.message, 'err'); } draw(); });
     $('#dClr', box)?.addEventListener('click', () => clearOne(e, draw));
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); // only when the person picked a computer
@@ -313,7 +313,7 @@ export function scanView(c) {
     const ecus = [...app.ecus.values()];
     const dt = app.allDtcs();
     const busy = !!app.busy;
-    const faulty = ecus.filter(e => e.status === 'fault'), clean = ecus.filter(e => e.status === 'ok' || e.status === 'partial'), silent = ecus.filter(e => e.status === 'noresp' || e.status === 'unreach');
+    const faulty = ecus.filter(e => e.status === 'fault'), clean = ecus.filter(e => e.status === 'ok'), silent = ecus.filter(e => ['noresp', 'unreach', 'partial'].includes(e.status));
     c.innerHTML = `${connected() ? '' : connectCta()}
     <div class="card glow" style="margin-top:${connected() ? 0 : 16}px"><div class="card-head"><h2>الفحص الشامل لكل الكمبيوترات</h2><span class="sp"></span>
       <label class="chk small"><input type="checkbox" id="sMods" ${opt.modules ? 'checked' : ''} ${busy ? 'disabled' : ''}> يشمل كمبيوترات المصنّع (أفضل جهد)</label>
@@ -328,7 +328,7 @@ export function scanView(c) {
       <div class="card"><div class="kpi"><div class="v" style="color:${dt.length ? 'var(--rd)' : 'var(--gr)'}">${dt.length}</div><div class="l">إجمالي الأعطال</div></div></div>
       <div class="card"><div class="kpi"><div class="v" style="color:var(--rd)">${faulty.length}</div><div class="l">كمبيوترات فيها عطل</div></div></div>
       <div class="card"><div class="kpi"><div class="v" style="color:var(--gr)">${clean.length}</div><div class="l">كمبيوترات سليمة</div></div></div>
-      <div class="card"><div class="kpi"><div class="v" style="color:var(--tx3)">${silent.length}</div><div class="l">لا يرد / خارج الوصول</div></div></div>
+      <div class="card"><div class="kpi"><div class="v" style="color:var(--tx3)">${silent.length}</div><div class="l">أعطاله غير مقروءة / لا يرد</div></div></div>
     </div>
     <div class="card" style="margin-top:16px"><div class="card-head"><h2>النتائج لكل كمبيوتر</h2><span class="sp"></span>
       ${canSpeak() ? '<button class="btn sm" id="sSpeak">🔊 قراءة النتائج</button>' : ''}
@@ -346,7 +346,7 @@ export function scanView(c) {
     $('#sFull', c).onchange = e => { opt.full = e.target.checked; };
     wireBusy(c);
     $('#sClrAll', c)?.addEventListener('click', clearAll);
-    $('#sSpeak', c)?.addEventListener('click', () => speak(dt.length ? `يوجد ${dt.length} عطل. ` + faulty.map(e => `${e.name}: ${[...(e.dtcs?.stored || []), ...(e.dtcs?.pending || []), ...(e.dtcs?.perm || []), ...(e.dtcs?.mfr || []).map(d => d.code)].map(x => describeDtc(x).text).join('، ')}`).join('. ') : 'لا توجد أعطال في أي كمبيوتر'));
+    $('#sSpeak', c)?.addEventListener('click', () => speak(dt.length ? `يوجد ${dt.length} عطل. ` + faulty.map(e => `${e.name}: ${[...(e.dtcs?.stored || []), ...(e.dtcs?.pending || []), ...(e.dtcs?.perm || []), ...(e.dtcs?.mfr || []).map(d => d.code)].map(x => describeDtc(x).text).join('، ')}`).join('. ') : noFaultText(ecus, 'لا توجد أعطال')));
     $$('[data-clr]', c).forEach(b => b.onclick = () => { const e = app.ecus.get(b.dataset.clr); if (e) clearOne(e, draw); });
   };
   const run = async () => {
@@ -401,7 +401,7 @@ export function codesView(c) {
     const rows = [];
     for (const e of app.ecus.values()) { const l = dtcListOf(e); if (l) rows.push(`<div class="card" style="margin-bottom:12px"><h3>${esc(e.name)} <span class="mono dim small">${esc(e.addr || '')}</span></h3>${l}</div>`); }
     b.innerHTML = `<div class="card" style="margin-bottom:12px"><div class="row wrap"><div style="flex:1">قراءة المخزّنة (03) والمعلّقة (07) والدائمة (0A) من كل الكمبيوترات القياسية ${conf('sure')}</div>${btn('cRead', 'قراءة الآن')}<a class="btn" href="#/scan">الفحص الشامل</a></div></div>
-      ${rows.join('') || `<div class="card"><div class="empty">${app.lastScan ? 'لا توجد أعطال 👍' : 'لم تتم القراءة بعد'}</div></div>`}`;
+      ${rows.join('') || `<div class="card"><div class="empty">${app.lastScan ? esc(noFaultText([...app.ecus.values()])) : 'لم تتم القراءة بعد'}</div></div>`}`;
     act(b, '#cRead', readStdCodes);
   };
   const tabFf = b => {
