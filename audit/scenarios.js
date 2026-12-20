@@ -18,7 +18,7 @@ const VP = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width
   const ev = fn => page.evaluate(fn);
   const go = async h => { await ev(`location.hash='#/${h}'`); await page.waitForTimeout(500); };
   const idle = async (ms = 120000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const b = await ev(`import('/car-tech/js/scan/core.js').then(m => !!m.app.busy)`); if (!b) return Date.now() - t0; await page.waitForTimeout(250); } throw new Error('still busy after ' + ms); };
-  const C = `const m = await import('/car-tech/js/scan/core.js'); const app = m.app;`;
+  const C = `const m = { ...(await import('/car-tech/js/scan/core.js')), ...(await import('/car-tech/js/live/poll.js')) }; const app = m.app;`;
   const toasts = () => ev(`[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent)`);
 
   await T('demo connect + discovery', async () => {

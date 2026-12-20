@@ -1,8 +1,9 @@
 import { vehDisplacement } from '../vehicle/vehicle.js';
+import { startLive, stopLive } from '../live/poll.js';
 // «محلّل الأعطال»: every fault analysed as a mechanic + electrician + programmer would, on the
 // car's own wiring, with a step-by-step test that runs on the car and reads it live.
 import { $, $$, esc, bus, toast, conf } from '../common/util.js';
-import { app, startLive, stopLive } from '../scan/core.js';
+import { app } from '../scan/core.js';
 import { PIDS } from '../protocol/obd.js';
 import { params } from './nav.js';
 import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';

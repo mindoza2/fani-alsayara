@@ -1,6 +1,7 @@
+import { startLive, stopLive } from '../live/poll.js';
 // Live data, trip recorder / guided tests, predictive trends, phone sensors.
 import { $, $$, esc, bus, toast, conf, fmtDate, fmtTime, uid, sleep, linreg, download, shareFile, confirmAction, safeImg, withTimeout, keepAwake } from '../common/util.js';
-import { app, startLive, stopLive, requireConn, readVoltNow } from '../scan/core.js';
+import { app, requireConn, readVoltNow } from '../scan/core.js';
 import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange } from '../protocol/obd.js';
 import { pidGauge, updatePidGauge, drawChart, sparkline } from './widgets.js';
 import { trimAnalysis } from '../analysis/diag.js';

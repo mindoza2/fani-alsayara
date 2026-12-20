@@ -1,9 +1,10 @@
 import { vehDisplacement } from '../vehicle/vehicle.js';
+import { startLive, stopLive } from '../live/poll.js';
 // Wiring diagrams: generic sheets for any car, and the car's own wiring (pins, wire colours,
 // fuses, grounds, module locations) when it is a known platform — with live readings and what
 // answered on the network laid over the drawing.
 import { $, $$, esc, bus, conf } from '../common/util.js';
-import { app, startLive, stopLive } from '../scan/core.js';
+import { app } from '../scan/core.js';
 import { PIDS } from '../protocol/obd.js';
 import { circuitFor, getCircuit, CIRCUIT_LIST, chainCheck } from '../analysis/diag.js';
 import { wiringSvg, ROLE } from './widgets.js';
