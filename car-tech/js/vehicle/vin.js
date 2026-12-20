@@ -1,5 +1,5 @@
 // Vehicle identity from the VIN: maker, model year, check digit, and the engine where the VIN says it.
-import { makeFromVin, groupOf, profileFor } from '../makes/index.js';
+import { makeFromVin, groupOf, engineFromVin } from '../makes/index.js';
 export function decodeVin(vin) {
   vin = String(vin || '').toUpperCase().replace(/[^A-HJ-NPR-Z0-9]/g, '');
   if (vin.length !== 17) return { valid: false, vin };
@@ -13,5 +13,5 @@ export function decodeVin(vin) {
   // North-American convention: a letter in position 7 means the 2010–2039 cycle
   if (year && /[A-Z]/.test(vin[6]) && year + 30 <= new Date().getFullYear() + 1) year += 30;
   const make = makeFromVin(vin);
-  return { valid: true, vin, checkOk: vin[8] === cd, make, group: make ? groupOf(make) : null, year, wmi: vin.slice(0, 3), serial: vin.slice(11), engine: profileFor({ make }).engineFromVin(vin, year) };
+  return { valid: true, vin, checkOk: vin[8] === cd, make, group: make ? groupOf(make) : null, year, wmi: vin.slice(0, 3), serial: vin.slice(11), engine: engineFromVin(vin, year) };
 }

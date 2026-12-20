@@ -34,3 +34,5 @@ export * from './gm/wiring.js';
 
 // Manufacturer address ranges to scan: every profile's when the make is unknown or a full scan was asked for.
 export const makeRanges = (v, all) => all ? PROFILES.flatMap(p => p.addressRanges) : profileFor(v).addressRanges;
+// Engine from the VIN: each profile checks its own VIN pattern, so this works even when the WMI table lacks the maker.
+export const engineFromVin = (vin, year) => PROFILES.reduce((e, p) => e || p.engineFromVin(vin, year), null);

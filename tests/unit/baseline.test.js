@@ -41,3 +41,8 @@ test('computeStats sorts GM readings next to standard ones', () => {
   const r = { t: 0, tEnd: 2000, series: { a: { pid: 0x0c, ecu: '7E8', pts }, b: { pid: 0x1940, ecu: '7EA', gm: true, name: 'x', pts }, c: { pid: 0x1154, ecu: '7E8', gm: true, name: 'y', pts } } };
   assert.ok(computeStats(r));
 });
+
+test('VIN: GM truck with a WMI missing from the table still gets its engine (2GK)', () => {
+  const d = decodeVin('2GKFKCEX3AZ000000');
+  assert.equal(d.engine?.name, 'LU3 4.3L V6');
+});
