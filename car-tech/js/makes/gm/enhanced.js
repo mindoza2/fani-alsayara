@@ -46,8 +46,10 @@ export const GM_PIDS = [
   ...[1, 2, 3, 4].map(k => P(BCM, 0x5004 + k, `ضغط الكفر ${k}`, 'kPa', b => u16(b) / 16, 'best', { rg: { ok: [220, 320], warn: [180, 360] }, d: 'من حساسات ضغط الكفرات عبر كمبيوتر الهيكل (×0.145 = psi). ترتيب الكفرات حسب برمجة السيارة.' })),
 ];
 const key = p => `${hex3(p.res)}:22${hex4(p.did)}`;
-const sup = new Map(), fails = new Map();
-let cursor = 0, pcursor = 0;
+const sup = new Map(), fails = new Map(), zeros = new Map();
+let cursor = 0, pcursor = 0, rot = 0;
+// a misfire counter that keeps reading 0 is asked only every 4th round: the time goes to readings that move
+const quiet = p => /احتراق ناقص/.test(p.n) && (zeros.get(key(p)) || 0) >= 3 && rot % 4 !== 0;
 // the ones that matter most are read on every round; the rest take turns
 const PRIORITY = new Set([0x1470, 0x1154, 0x1940, 0x199a, 0x1991, 0x11a6, 0x1141]);
 // Readings imported from Lufi INI files (Settings) work on any make; a built-in one with the same address wins.
@@ -67,7 +69,8 @@ export async function readGmBatch(max = 3) {
   if (!elm?.isCan || elm.is29) return [];
   const list = table().filter(p => sup.get(key(p)) !== false && cylOk(p));
   if (!list.length) return [];
-  const pri = list.filter(p => PRIORITY.has(p.did)), rest = list.filter(p => !PRIORITY.has(p.did));
+  rot++;
+  const pri = list.filter(p => PRIORITY.has(p.did)), rest = list.filter(p => !PRIORITY.has(p.did) && !quiet(p));
   const batch = [];
   if (pri.length) batch.push(pri[pcursor++ % pri.length]);
   while (batch.length < max && rest.length && batch.length < list.length) { const p = rest[cursor++ % rest.length]; if (batch.includes(p)) break; batch.push(p); }
@@ -85,6 +88,7 @@ export async function readGmBatch(max = 3) {
       sup.set(key(p), true);
       const v = p.f(m.bytes.slice(3));
       if (!Number.isFinite(v)) continue;
+      zeros.set(key(p), v === 0 ? (zeros.get(key(p)) || 0) + 1 : 0);
       out.push({ key: key(p), ecu: hex3(p.res), pid: '22' + hex4(p.did), name: p.n, unit: p.u, value: v, text: p.t ? p.t(v) : Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0), gm: true, lufi: p.lufi || undefined, conf: p.l, mod: p.m });
     }
   } finally {
@@ -93,7 +97,7 @@ export async function readGmBatch(max = 3) {
   return out;
 }
 export const gmSupported = () => table().filter(p => sup.get(key(p)) === true && cylOk(p)).length;
-export function resetGm() { sup.clear(); fails.clear(); cursor = 0; }
+export function resetGm() { sup.clear(); fails.clear(); zeros.clear(); cursor = 0; rot = 0; }
 
 /* ---------------- identification ---------------- */
 const IDS = { 0x90: 'رقم الهيكل VIN', 0x92: 'المورّد', 0x97: 'اسم النظام / نوع المكينة', 0x98: 'رمز الورشة / جهاز البرمجة', 0x99: 'تاريخ البرمجة', 0x9a: 'معرّف بيانات التشخيص', 0xb0: 'عنوان التشخيص', 0xb4: 'رقم التتبع', 0xc1: 'رقم برنامج 1', 0xc2: 'رقم برنامج 2', 0xc3: 'رقم برنامج 3', 0xc4: 'رقم برنامج 4', 0xc5: 'رقم برنامج 5', 0xc6: 'رقم برنامج 6', 0xcb: 'رقم القطعة النهائي (End model)', 0xcc: 'رقم القطعة الأساسي (Base model)' };
