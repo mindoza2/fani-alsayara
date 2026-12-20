@@ -723,9 +723,13 @@ function transTpl(code, X) {
 function misTree(g, X) {
   const cyl = g.codes.filter(c => c !== 'P0300').map(c => +c.slice(3));
   const one = cyl[0];
-  const seq = X.plat?.v6 ? ['1-3-5', '2-4-6'] : ['1-3-5-7', '2-4-6-8'];
+  // sides and firing banks are the GM V layout; other engines get a neutral way to find the cylinder
+  const n = X.cylinders || (X.plat ? (X.plat.v6 ? 6 : 8) : null);
+  const seq = n === 6 ? ['1-3-5', '2-4-6'] : ['1-3-5-7', '2-4-6-8'];
+  const where = !one ? null : X.plat && n >= 6 ? `${one % 2 ? 'جهة السائق' : 'جهة الراكب'} (الترتيب من قدام: ${one % 2 ? seq[0] : seq[1]})`
+    : n && n <= 5 ? 'المكينة سلندراتها على خط واحد — السلندر 1 عادة من جهة سير الكاتينة/الحزام' : 'مكان السلندر يختلف حسب المكينة — شوفه في كتيّب الصيانة';
   return [
-    N('a', 'do', one ? `حدّد السلندر ${one}: ${one % 2 ? 'جهة السائق' : 'جهة الراكب'} (الترتيب من قدام: ${one % 2 ? seq[0] : seq[1]}).` : 'شوف عدّادات الاحتراق الناقص لكل سلندر في «الأعطال ← Mode 6» وحدّد أكثر سلندر.', {}),
+    N('a', 'do', one ? `حدّد السلندر ${one}: ${where}.` : 'شوف عدّادات الاحتراق الناقص لكل سلندر في «الأعطال ← Mode 6» وحدّد أكثر سلندر.', {}),
     N('b', 'ask', 'بدّل الكويل بين هذا السلندر وسلندر جنبه، امسح الأكواد وسوق 15 دقيقة. انتقل الاحتراق الناقص؟', { opts: [['انتقل', 'e1'], ['ما انتقل', 'c']] }),
     end('e1', 'elec', 'الكويل.', 'بدّل الكويل.'),
     N('c', 'ask', 'شيل البوجي وافحصه (تشقق/لون/مسافة). سليم؟', { opts: [['تالف', 'e2'], ['سليم', 'd']] }),
@@ -814,7 +818,7 @@ export function analysisCtx(app, displacement = null) {
   return {
     dtcs: app.allDtcs(), live: app.liveValues(), volt: app.conn.voltage, running: app.running(), trims: app.trims(),
     mode06: app.mode06?.map ? [...app.mode06.map.values()].flat() : [], displacement: displacement ?? app.vehicle?.displacement ?? null,
-    charge: chargeRange(app.vehicle), freeze: [...(app.freeze?.values?.() || [])], ecus: [...app.ecus.values()], vehicle: app.vehicle,
+    charge: chargeRange(app.vehicle), cylinders: app.cylinders?.() || null, freeze: [...(app.freeze?.values?.() || [])], ecus: [...app.ecus.values()], vehicle: app.vehicle,
     platOverride: settings().wiringPlat || 'auto',
   };
 }

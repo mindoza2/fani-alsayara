@@ -77,9 +77,9 @@ function catEvidence(r, codes) {
     const f = ser(bank === 1 ? 0x14 : 0x18), b = ser(bank === 1 ? 0x15 : 0x19), o = ser(bank === 1 ? 0x19 : 0x15);
     const span = x => { const v = x.pts.map(p => p[1]); return Math.max(...v) - Math.min(...v); };
     const flips = x => { let n = 0; for (let i = 1; i < x.pts.length; i++) if ((x.pts[i - 1][1] - 0.45) * (x.pts[i][1] - 0.45) < 0) n++; return n; };
-    if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك الثاني تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين' : ''}`);
+    if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك ${bank === 1 ? 2 : 1} تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين' : ''}`);
     const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => x.mid === (bank === 1 ? 0x21 : 0x22));
-    for (const x of m6) out.push(m6State(x) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما اشتغل بعد (الأكواد ممسوحة قريب)` : `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ${n2(x.value)} والحد ${n2(x.min)}–${n2(x.max)} ← ${M6_LABEL[m6State(x)][1]}`);
+    for (const x of m6) out.push(m6State(x) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما اشتغل بعد (الأكواد ممسوحة قريب)` : `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)} ← ${M6_LABEL[m6State(x)][1]}`);
   }
   return out;
 }
@@ -182,7 +182,7 @@ function buildSessionReport(r) {
       h += `<div class="card"><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span>${it.safety ? ' <span class="tag bad">سلامة</span>' : ''}
         <div class="bar">${Object.entries(it.areas || {}).filter(([, x]) => x > 0.01).map(([a, x]) => `<i style="width:${Math.round(x / tot * 100)}%;background:${AREA[a][1]}"></i>`).join('')}</div>
         <table><tr><th>السبب</th><th>الزاوية</th><th>الترجيح</th></tr>${it.causes.map(c => `<tr><td>${esc(c.t)}${c.why ? `<div class="dim">${esc(c.why)}</div>` : ''}</td><td>${esc(AREA[c.area]?.[0] || '')}</td><td>${Math.round(c.p * 100)}%</td></tr>`).join('')}</table>
-        ${(() => { const ev = [...(it.evidence || []), ...catEvidence(r, it.codes)]; return ev.length ? `<div class="dim" style="margin-top:6px">الأدلة: ${esc(ev.join(' · '))}</div>` : ''; })()}
+        ${(() => { const ev = [...new Set([...(it.evidence || []), ...catEvidence(r, it.codes)])]; return ev.length ? `<div class="dim" style="margin-top:6px">الأدلة: ${esc(ev.join(' · '))}</div>` : ''; })()}
         ${it.path?.length ? `<div class="dim">الدائرة${it.loc ? ` (${esc(it.loc)})` : ''}: ${esc(it.path.map(p => p.pin && p.pin !== p.label ? `${p.label} = ${p.pin}` : p.label).join(' · '))}</div>` : ''}</div>`;
     }
     h += '<div class="dim">النسب ترجيحية؛ الحكم النهائي من الفحص على السيارة («ابدأ الفحص على السيارة» في محلّل الأعطال).</div>';
@@ -243,7 +243,7 @@ function buildSessionReport(r) {
   if (S.ecmV) h += `<div class="dim">كمبيوتر المكينة والمكينة شغالة: ${n2(S.ecmV.min)}–${n2(S.ecmV.max)}V · أول الجلسة ${n2(S.ecmV.firstAvg)}V · آخرها ${n2(S.ecmV.lastAvg)}V${S.ecmV.slope10 != null ? ` · الاتجاه ${S.ecmV.slope10 >= 0 ? '+' : ''}${n2(S.ecmV.slope10)}V كل 10 دقائق` : ''}</div>`;
   if (rvcCar) h += `<div class="dim">${esc(chargeRange(v).note)} (كمبيوتر المكينة يقرا أقل من البطارية بحوالي 0.2 فولت).</div>`;
   const vChart = S.vFrom === 'ecm' ? Object.values(r.series || {}).find(x => x.pid === 0x42 && x.ecu === '7E8' && !x.text)?.pts : r.volt;
-  if (vChart?.length > 1) h += `<div class="ch" style="margin-top:6px"><div class="dim">${S.vFrom === 'ecm' ? 'فولت كمبيوتر المكينة' : 'فولت البطارية من القطعة'}</div>${chart(vChart, t0, t1, '#ffb547', 'V')}</div>`;
+  if (vChart?.length > 1) h += `<div class="ch" style="margin-top:6px"><div class="dim">${S.vFrom === 'ecm' ? 'فولت كمبيوتر المكينة' : (r.volt || []).every(p => p[2] === 'ecm') ? 'فولت كمبيوتر المكينة' : (r.volt || []).some(p => p[2] === 'ecm') ? 'فولت البطارية: من القطعة، ومن كمبيوتر المكينة بعد ما تجمّد فولت القطعة' : 'فولت البطارية من القطعة'}</div>${chart(vChart, t0, t1, '#ffb547', 'V')}</div>`;
   const pc = x => x == null ? 'ما توفّر' : n2(x) + '%';
   if (r.trims) h += `<div class="dim" style="margin-top:6px">تعديل الوقود الكلي (قصير+طويل): خمول بنك1 ${pc(r.trims.idle1)} · سير بنك1 ${pc(r.trims.cruise1)}${r.trims.hasBank2 ? ` · خمول بنك2 ${pc(r.trims.idle2)} · سير بنك2 ${pc(r.trims.cruise2)}` : ''}${r.trims.pattern === 'vacuum' ? ' — النمط يشبه تسريب هواء (فقير على الخمول ويتحسن مع الدوران)' : r.trims.pattern === 'delivery' ? ' — النمط يشبه ضعف وقود/MAF (يزيد الفقر مع الحِمل)' : ''}</div>`;
   h += '</div>';

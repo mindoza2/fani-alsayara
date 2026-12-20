@@ -1,6 +1,6 @@
 // What a recorded session says: the numbers (computeStats) and the verdicts on them (liveFindings).
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
-import { PIDS, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
+import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
 import { linreg } from '../common/util.js';
 import { enhancedPidInfo, enhancedOrder } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
@@ -128,14 +128,26 @@ export function liveFindings(r, S = computeStats(r)) {
   // battery with the key ON and the engine off, from the engine computer
   const ecmV = ser(0x42, '7E8') || ser(0x42);
   if (ecmV && rpmS) {
-    const off = ecmV.pts.filter(([t]) => { const x = rpmS.pts.findLast?.(p => p[0] <= t) || [...rpmS.pts].reverse().find(p => p[0] <= t); return x && x[1] < 100 && t - x[0] < 15000; }).map(p => p[1]);
+    const off = ecmV.pts.filter(([t]) => { const x = at(rpmS, t); return x != null && x < 100; }).map(p => p[1]);
     if (off.length >= 3) {
-      const v = off.reduce((a, b) => a + b, 0) / off.length;
-      out.push(v >= 12.6 ? { kind: 'info', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — مشحونة`, d: 'قراءة كمبيوتر المكينة.' }
-        : v >= 12.4 ? { kind: 'warn', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ناقصة شحن`, d: 'بين 12.4 و 12.6 فولت. اشحنها أو سوق مشوار طويل، وأعد القياس بعد ما توقف السيارة ساعة.' }
-        : { kind: 'bad', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ضعيفة`, d: 'أقل من 12.4 فولت. افحص البطارية (اختبار تحميل) وتأكد إن ما فيه سحب وهي طافية.' });
+      // the engine computer reads about 0.2 V under the battery through its wiring
+      const v = off.reduce((a, b) => a + b, 0) / off.length, d = 0.2;
+      out.push(v >= 12.6 - d ? { kind: 'info', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — مشحونة`, d: 'قراءة كمبيوتر المكينة (يقرا أقل من البطارية بحوالي 0.2 فولت).' }
+        : v >= 12.4 - d ? { kind: 'warn', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ناقصة شحن`, d: `بين ${n2(12.4 - d)} و ${n2(12.6 - d)} فولت حسب كمبيوتر المكينة. اشحنها أو سوق مشوار طويل، وأعد القياس بعد ما توقف السيارة ساعة.` }
+        : { kind: 'bad', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ضعيفة`, d: `أقل من ${n2(12.4 - d)} فولت حسب كمبيوتر المكينة. افحص البطارية (اختبار تحميل) وتأكد إن ما فيه سحب وهي طافية.` });
     }
   }
+  // a rear O2 sensor that sits near its 0.45 V bias the whole time the engine runs (fuel cut included) is dead or unwired
+  for (const [pid, bank] of [[0x15, 1], [0x19, 2]]) {
+    const o2 = ser(pid, '7E8') || ser(pid); if (!o2 || !rpmS) continue;
+    const v = o2.pts.filter(([t]) => (at(rpmS, t) || 0) > 400).map(p => p[1]);
+    if (v.length < 30) continue;
+    const lo = Math.min(...v), hi = Math.max(...v);
+    if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: 'هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس. ثقة: أفضل جهد.' });
+  }
+  // failed self-tests (Mode 6) belong with the top findings, not only in the table at the end
+  const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => m6State(x) === 'fail');
+  if (m6.length) out.push({ kind: 'warn', area: null, t: `${m6.length === 1 ? 'اختبار ذاتي راسب' : m6.length + ' اختبارات ذاتية راسبة'} في الكمبيوتر (Mode 6)`, d: m6.slice(0, 5).map(x => `${x.midName || midName(x.mid)}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)}`).join(' · ') + ' — نتيجة الكمبيوتر نفسه (موثوق)، والسبب يحتاج تشخيص.' });
   // the engine had been running before the first reading
   if (S.rtFirst > 120) out.push({ kind: 'info', area: null, t: `المكينة كانت شغالة ${mins(S.rtFirst)} قبل أول قراءة`, d: 'إذا فيه شكوى وقت التشغيل البارد، سجّل جلسة من لحظة تشغيل المكينة.' });
   // idle quality: stopped, engine warm
