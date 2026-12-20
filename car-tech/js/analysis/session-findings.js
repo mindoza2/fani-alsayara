@@ -12,7 +12,7 @@ function at(s, t, win = 15000) { // value of a series at time t (last point befo
 const spanOf = v => v.length ? Math.max(...v) - Math.min(...v) : 0;
 export function computeStats(r) {
   const S = { dur: (r.tEnd || Date.now()) - r.t };
-  const spd = byPid(r, 0x0d), rpm = byPid(r, 0x0c), ect = byPid(r, 0x05), rt = byPid(r, 0x1f), dclr = byPid(r, 0x31);
+  const spd = byPid(r, 0x0d), rpm = byPid(r, 0x0c), ect = byPid(r, 0x05) || byPid(r, 0x67), rt = byPid(r, 0x1f), dclr = byPid(r, 0x31);
   // where nothing was read: the page was frozen (screen locked, app in the background) or the link was down
   const gaps = (r.gaps || []).map(g => [...g]);
   if (rpm) for (let i = 1; i < rpm.pts.length; i++) if (rpm.pts[i][0] - rpm.pts[i - 1][0] > 20000) gaps.push([rpm.pts[i - 1][0], rpm.pts[i][0]]);
@@ -76,7 +76,7 @@ export function computeStats(r) {
     if (s.pid === 0x42) { const cr = chargeRange(r.vehicle, s.ecu); rg = { ok: cr.ok, warn: cr.warn, when: 'running', rvc: cr.rvc }; }
     if (rg) for (const [t, x] of s.pts) {
       if (rg.when === 'running' && engineOn(t) !== true) continue;
-      if (rg.when === 'warm' && !((at(ect, t) ?? 0) > 75)) continue;
+      if (rg.when === 'warm' && (!((at(ect, t) ?? 0) > 75) || engineOn(t) === false)) continue;
       n++;
       if (x < rg.warn[0] || x > rg.warn[1]) bad++; else if (x < rg.ok[0] || x > rg.ok[1]) warn++;
     }
@@ -106,7 +106,7 @@ export function liveFindings(r, S = computeStats(r)) {
   const rd = (sc?.readiness || []).filter(x => x && Array.isArray(x.mons)), rs = rd.length ? readinessStats(combineReadiness(rd.map(x => [x.ecu, x]))) : null;
   if ((dc != null && dc <= 20) || (wu != null && wu <= 2)) out.push({ kind: 'warn', area: null, t: 'الأكواد ممسوحة من وقت قريب — «ما فيه أعطال» مو حكم نهائي', d: `المسافة منذ المسح ${dc ?? '—'} كم ودورات التسخين ${wu ?? '—'}${rs ? `؛ الجاهزية ${rs.ready} من ${rs.total}${rs.notReady.length ? ` (ما اكتملت: ${rs.notReady.map(x => x.name).join('، ')})` : ''}` : ''}. الكمبيوتر يعيد اختباراته مع المشاوير (خمول + سرعة ثابتة على الخط + تبريد ليلة)، وأي عطل حقيقي يرجع كود معلّق ثم مخزّن.` });
   // 3. warm-up: the engine ran long enough and the coolant never reached working temperature
-  const ect = ser(0x05);
+  const ect = ser(0x05) || ser(0x67);
   if (ect && runFor >= 900 && S.maxEct != null && S.maxEct < 82) {
     const tEnd = ect.pts.at(-1)[0], tail = ect.pts.filter(p => tEnd - p[0] <= 180000).map(p => p[1]);
     const flat = tail.length >= 3 && spanOf(tail) <= 2.5;
@@ -121,6 +121,53 @@ export function liveFindings(r, S = computeStats(r)) {
     if (sink) out.push({ kind: 'bad', area: 'elec', t: `الفولت ينزل مع الوقت والمكينة شغالة (من ${n2(e.firstAvg)} إلى ${n2(e.lastAvg)} فولت)`, d: `خلال ${mins(e.spanMin * 60)} نزل تقريبًا ${n2(-e.slope10)} فولت كل 10 دقائق — الدينمو ما يغطي الأحمال: افحص سير الدينمو وأطرافه والأرضي، ثم الدينمو نفسه.` });
     else if (rvc) out.push({ kind: e.avg < 12.3 ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, d: `${e.avg < 12.3 ? 'أقل من المتوقع حتى لنظام RVC' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (وضع الشحن في RVC: البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود في نظام RVC (من 12.5 إلى 13.1 فولت على البطارية، والكمبيوتر يقرا أقل بشوي)'}${e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : ''}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — لازم يرتفع بين 13.9 و 14.5 فولت.` });
     else if (e.avg < 13.2) out.push({ kind: 'bad', area: 'elec', t: `الشحن ضعيف: متوسط ${n2(e.avg)} فولت والمكينة شغالة`, d: 'المتوقع من 13.5 إلى 14.8 فولت. افحص سير الدينمو وأطرافه والأرضي ثم الدينمو.' });
+    else out.push({ kind: 'info', area: 'elec', t: `شحن طبيعي: بين ${n2(e.min)} و ${n2(e.max)} فولت والمكينة شغالة (متوسط ${n2(e.avg)})`, d: 'المتوقع للسيارات بدون شحن ذكي: بين 13.5 و 14.8 فولت، حسب كمبيوتر المكينة.' });
+  }
+  const rpmS = ser(0x0c), ranAt = rpmS ? rpmS.pts.some(p => p[1] > 400) : null;
+  if (rpmS && !ranAt) out.push({ kind: 'info', area: null, t: 'المكينة ما اشتغلت طول الجلسة', d: 'الدوران ما تعدّى 400 لفة: أحكام الشحن والحساسات اللي تحتاج مكينة شغالة ما تنطبق على هالجلسة.' });
+  // battery with the key ON and the engine off, from the engine computer
+  const ecmV = ser(0x42, '7E8') || ser(0x42);
+  if (ecmV && rpmS) {
+    const off = ecmV.pts.filter(([t]) => { const x = rpmS.pts.findLast?.(p => p[0] <= t) || [...rpmS.pts].reverse().find(p => p[0] <= t); return x && x[1] < 100 && t - x[0] < 15000; }).map(p => p[1]);
+    if (off.length >= 3) {
+      const v = off.reduce((a, b) => a + b, 0) / off.length;
+      out.push(v >= 12.6 ? { kind: 'info', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — مشحونة`, d: 'قراءة كمبيوتر المكينة.' }
+        : v >= 12.4 ? { kind: 'warn', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ناقصة شحن`, d: 'بين 12.4 و 12.6 فولت. اشحنها أو سوق مشوار طويل، وأعد القياس بعد ما توقف السيارة ساعة.' }
+        : { kind: 'bad', area: 'elec', t: `البطارية والسويتش ON والمكينة طافية: ${n2(v)} فولت — ضعيفة`, d: 'أقل من 12.4 فولت. افحص البطارية (اختبار تحميل) وتأكد إن ما فيه سحب وهي طافية.' });
+    }
+  }
+  // the engine had been running before the first reading
+  if (S.rtFirst > 120) out.push({ kind: 'info', area: null, t: `المكينة كانت شغالة ${mins(S.rtFirst)} قبل أول قراءة`, d: 'إذا فيه شكوى وقت التشغيل البارد، سجّل جلسة من لحظة تشغيل المكينة.' });
+  // idle quality: stopped, engine warm
+  const spdS = ser(0x0d), spk = ser(0x0e);
+  if (rpmS && ect) {
+    const idleAt = t => (at(spdS, t) ?? 0) < 1 && (at(ect, t) ?? 0) > 75;
+    const ir = rpmS.pts.filter(([t, x]) => x > 400 && idleAt(t)).map(p => p[1]);
+    if (ir.length >= 20) {
+      const avg = ir.reduce((a, b) => a + b, 0) / ir.length, sd = Math.sqrt(ir.reduce((a, b) => a + (b - avg) ** 2, 0) / ir.length);
+      const sp = spk ? spk.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400).map(p => p[1]) : [];
+      const spkSpan = sp.length >= 10 ? spanOf(sp) : 0, lo = Math.min(...ir);
+      if (sd > 20 || spkSpan > 12 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(Math.max(...ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(Math.min(...sp))} و ${n1(Math.max(...sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
+    }
+    // a load that comes back at regular intervals at idle (compressor, fan): MAF peaks
+    const maf = ser(0x10), ld = ser(0x04), mp = ser(0x0b);
+    if (maf) {
+      const P = maf.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400);
+      if (P.length >= 30) {
+        const vals = P.map(p => p[1]), base = [...vals].sort((a, b) => a - b)[Math.floor(vals.length * 0.3)], top = Math.max(...vals);
+        const thr = base + (top - base) * 0.5, starts = [];
+        for (let i = 1; i < P.length; i++) if (P[i][1] >= thr && P[i - 1][1] < thr) starts.push(P[i][0]);
+        const iv = starts.slice(1).map((t, i) => (t - starts[i]) / 1000).filter(x => x > 3 && x < 90);
+        if (top - base >= 1.5 && iv.length >= 4) {
+          const m = iv.reduce((a, b) => a + b, 0) / iv.length, cv = Math.sqrt(iv.reduce((a, b) => a + (b - m) ** 2, 0) / iv.length) / m;
+          if (cv < 0.25) {
+            const rng = s => { const v = s ? s.pts.filter(([t]) => idleAt(t)).map(p => p[1]) : []; return v.length ? `بين ${n1(Math.min(...v))} و ${n1(Math.max(...v))}` : null; };
+            const parts = [`MAF ${rng(maf)} g/s`, ld && rng(ld) && `الحِمل ${rng(ld)}%`, mp && rng(mp) && `MAP ${rng(mp)} kPa`].filter(Boolean);
+            out.push({ kind: 'info', area: 'mech', t: `حِمل دوري على الخمول كل ${n1(Math.min(...iv))}–${n1(Math.max(...iv))} ثانية`, d: `${parts.join('، ')}. غالبًا كمبروسر المكيف أو المروحة — راقب إذا الرجفة تصير مع هالقفزات.` });
+          }
+        }
+      }
+    }
   }
   // 6. misfire counters (GM) — small numbers at idle are normal, a growing one points at a cylinder
   const mis = Object.values(r.series || {}).filter(x => x.gm && /احتراق ناقص/.test(x.name) && x.pts.length).map(x => ({ cyl: +(x.name.match(/سلندر (\d+)/) || [])[1], hist: /سجل/.test(x.name), max: Math.max(...x.pts.map(p => p[1])), first: x.pts[0][1], last: x.pts.at(-1)[1] })).filter(x => x.cyl && (!r.cyl || x.cyl <= r.cyl));
