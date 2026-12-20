@@ -81,7 +81,6 @@ export class Elm {
     progress('فحص قدرات القطعة…');
     const caps = {};
     const probe = async (k, cmd) => { const r = await this.at(cmd); caps[k] = /OK/.test(r) || (r && !/\?/.test(r)); };
-    await probe('header', 'SH7DF');
     await probe('canFilter', 'CRA');
     await probe('flowControl', 'FCSM0');
     await probe('timeout', 'ST32');
@@ -110,6 +109,8 @@ export class Elm {
     this.is29 = this.proto === 7 || this.proto === 9;
     this.info.protocolName = PROTOCOLS[this.proto] || (ok ? 'غير معروف' : '—');
     if (ok) await this.at('SP' + this.proto.toString(16).toUpperCase()); // lock the found protocol for stability
+    // header probe only now: an 11-bit CAN header set before the search breaks the search on older (non-CAN) cars
+    await probe('header', 'SH' + (this.is29 ? '18DB33F1' : this.isCan ? '7DF' : '686AF1'));
     this.curHeader = null; this._auto = false;
     return ok;
   }
@@ -209,8 +210,13 @@ export class Elm {
         const pci = data[0], type = pci >> 4;
         let st = asm.get(hdr);
         if (type === 0) { const n = pci & 15; this._push(out, hdr, data.slice(1, 1 + n)); }
-        else if (type === 1) { asm.set(hdr, { len: ((pci & 15) << 8) | data[1], buf: data.slice(2) }); }
-        else if (type === 2 && st) { st.buf.push(...data.slice(1)); if (st.buf.length >= st.len) { this._push(out, hdr, st.buf.slice(0, st.len)); asm.delete(hdr); } }
+        else if (type === 1) { asm.set(hdr, { len: ((pci & 15) << 8) | data[1], buf: data.slice(2), sn: 1 }); }
+        else if (type === 2 && st) {
+          // frames out of order (a lost frame) make the message unusable: drop it instead of gluing wrong bytes
+          if ((pci & 15) !== st.sn) { asm.delete(hdr); out.error ||= 'رد ناقص من الكمبيوتر (إطار ضائع) — أعد المحاولة'; continue; }
+          st.sn = (st.sn + 1) & 15; st.buf.push(...data.slice(1));
+          if (st.buf.length >= st.len) { this._push(out, hdr, st.buf.slice(0, st.len)); asm.delete(hdr); }
+        }
       } else if (this.headers && !this.isCan) {
         const b = (compact.match(/../g) || []).map(x => parseInt(x, 16));
         hdr = hex2(b[2] ?? 0); data = b.slice(3, -1);
@@ -220,7 +226,7 @@ export class Elm {
         this._push(out, hdr, data);
       }
     }
-    for (const [hdr, st] of asm) this._push(out, hdr, st.buf.slice(0, st.len)); // incomplete multi-frame: keep what arrived
+    if (asm.size) out.error ||= 'رد ناقص من الكمبيوتر (ما وصلت كل الإطارات) — أعد المحاولة'; // incomplete multi-frame: never shown as a full answer
     // drop "response pending" if a final answer came from that module
     out.msgs = out.msgs.filter(m => !(m.neg && m.nrc === 0x78 && out.msgs.some(o => o.ecu === m.ecu && !(o.neg && o.nrc === 0x78))));
     out.byEcu = new Map();

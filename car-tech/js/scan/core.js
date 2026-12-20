@@ -239,6 +239,8 @@ async function adoptVin(vin) {
 }
 export function setVehicle(v) {
   const d = v.vin ? decodeVin(v.vin, { can: app.conn.elm?.isCan }) : {};
+  // a different car: the year typed by hand for the previous one does not carry over
+  if (v.vin && app.vehicle.vin && v.vin !== app.vehicle.vin && !v.year) { delete app.vehicle.yearManual; delete app.vehicle.year; }
   app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || (app.vehicle.yearManual && app.vehicle.year) || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
   setDtcMake(profileFor(app.vehicle).codes);
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});

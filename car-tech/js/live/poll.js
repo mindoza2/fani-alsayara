@@ -42,7 +42,8 @@ export function startLive({ fast = [], slow = [], onTick = () => {}, rateMs = 0 
             const h = app.hist.get(e.key) || []; h.push([now, e.value]); if (h.length > 600) h.splice(0, h.length - 600); app.hist.set(e.key, h);
           }
         }
-        for (const v of r.values()) if (v.pid === 0x42 && v.ecu === '7E8' && v.value != null) app.conn.noteEcuVolt(v.value);
+        // the engine computer's supply voltage: 7E8 on 11-bit CAN, source 10 on 29-bit, else the first computer that gives it
+        { const vs = [...r.values()].filter(v => v.pid === 0x42 && v.value != null); const ev = vs.find(v => v.ecu === '7E8' || v.ecu === '10') || vs[0]; if (ev) app.conn.noteEcuVolt(ev.value); }
         if (n % 3 === 0 && app.conn.elm?.info.caps.voltage) { const vv = await app.conn.elm.voltage(); if (vv != null) app.conn.noteAdapterVolt(vv); }
         const lv = app.liveValues();
         if (lv[0x0c] != null) app.samples.push({ t: now, rpm: lv[0x0c], stft1: lv[0x06], ltft1: lv[0x07], stft2: lv[0x08], ltft2: lv[0x09], maf: lv[0x10], load: lv[0x04], ect: lv[0x05], volt: app.conn.voltage, speed: lv[0x0d] });

@@ -383,7 +383,9 @@ export class Obd {
       for (const m of r.msgs) {
         if (m.neg || m.bytes[0] !== parseInt(modeHex, 16) + 0x40 || m.bytes[1] !== base) continue;
         const set = out.get(m.ecu) || new Set(); out.set(m.ecu, set);
-        const bm = m.bytes.slice(2 + (extraZero ? 1 : 0), 6 + (extraZero ? 1 : 0));
+        // legacy (non-CAN) Mode 09 answers carry a message-count byte before the bitmap (SAE J1979)
+        const sk = (extraZero ? 1 : 0) + (modeHex === '09' && !this.isCan ? 1 : 0);
+        const bm = m.bytes.slice(2 + sk, 6 + sk);
         for (let i = 0; i < 32; i++) if (bm[i >> 3] & (0x80 >> (i & 7))) set.add(base + i + 1);
         if (set.has(base + 0x20)) more = true;
       }

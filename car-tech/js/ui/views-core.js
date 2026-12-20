@@ -186,7 +186,7 @@ export function connectView(c) {
     $('#cDisc', c)?.addEventListener('click', async () => { await disconnect(); draw(); });
     const showLog = () => { const l = $('#connLog', c); if (l && app.conn.elm) { l.textContent = app.conn.elm.log.slice(-80).join('\n'); l.scrollTop = 1e9; } };
     showLog();
-    $('#vVin', c).oninput = e => { const d = decodeVin(e.target.value); $('#vInfo', c).innerHTML = d.valid ? `${esc(d.make || 'الشركة غير موجودة في الجدول')} · سنة الموديل ${d.year || '?'} ${d.checkOk ? conf('sure') + ' رقم التحقق صحيح' : '<span style="color:var(--am)">رقم التحقق لا يطابق (قد يكون طبيعيًا خارج أمريكا الشمالية)</span>'}` : e.target.value.length ? `${e.target.value.length}/17` : ''; };
+    $('#vVin', c).oninput = e => { const d = decodeVin(e.target.value, { can: app.conn.elm?.isCan }); $('#vInfo', c).innerHTML = d.valid ? `${esc(d.make || 'الشركة غير موجودة في الجدول')} · سنة الموديل ${d.year || '?'} ${d.checkOk ? conf('sure') + ' رقم التحقق صحيح' : '<span style="color:var(--am)">رقم التحقق لا يطابق (قد يكون طبيعيًا خارج أمريكا الشمالية)</span>'}` : e.target.value.length ? `${e.target.value.length}/17` : ''; };
     $('#vVin', c).dispatchEvent(new Event('input'));
     $('#vSave', c).onclick = async () => {
       const vin = $('#vVin', c).value.trim().toUpperCase();
