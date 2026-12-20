@@ -307,3 +307,48 @@ label.chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 /* keyboard focus is always visible; motion off for people who asked for less */
 :focus-visible{outline:2px solid var(--cy);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* ===================== «لوحة ورشة» — flat workshop panel =====================
+   One neutral dark surface, one accent (amber-free cyan) for actions, green/amber/red for status only,
+   violet only for the «تقديري» chip. No glow, glass or gradients; one card style; one type family. */
+:root{
+  --bg0:#0e1116; --bg1:#12161c; --bg2:#171c23; --bg3:#1d232c; --bg4:#252c37;
+  --line:#262d38; --line2:#323b48;
+  --tx:#e8ecf1; --tx2:#a9b3c1; --tx3:#7d8898;
+  --cy:#4cc3e6; --bl:#4cc3e6;
+  --glow-cy:none; --glow-gr:none;
+  --r:10px; --r2:8px; --r3:6px;
+  --f-num:"IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
+  --fs-1:13px; --fs-2:16px; --fs-3:20px; --fs-4:28px; --fs-5:44px;
+}
+body{background:var(--bg0);font-size:var(--fs-2)}
+.glass{background:var(--bg1);backdrop-filter:none;-webkit-backdrop-filter:none}
+.brand-mark svg{filter:none}
+.card,.card.raised,.card.glow{background:var(--bg2);border:1px solid var(--line);box-shadow:none}
+.card .card{background:transparent;border:0;padding:0}
+.nav a.active{background:var(--bg3);box-shadow:none;color:var(--tx)}
+.nav a.active::before{background:var(--cy)}
+.btn{background:var(--bg3);border-color:var(--line2)}
+.btn.primary{background:var(--cy);color:#06141a;box-shadow:none}
+.btn.danger{background:#c8394d;color:#fff}
+input:focus,select:focus,textarea:focus{box-shadow:none}
+.dot.on,.dot.busy,.dot.err{box-shadow:none}
+.gauge .g-val{text-shadow:none!important}
+.gauge.st-ok .g-val{color:var(--gr)} .gauge.st-warn .g-val{color:var(--am)} .gauge.st-bad .g-val{color:var(--rd)}
+.bar>i,.progress>i,.busy-bar i{background:var(--cy);box-shadow:none}
+.range-bar .mk{box-shadow:none}
+.msg.me{background:var(--bg3);border-color:var(--line2)}
+.wiring svg{background:var(--bg1)}
+.modal-backdrop{backdrop-filter:none;background:rgba(0,0,0,.65)}
+.modal{background:var(--bg2);border:1px solid var(--line2)}
+.toast{box-shadow:none}
+.bottombar a.active{text-shadow:none}
+h1{font-size:var(--fs-4)} h2{font-size:var(--fs-3)} h3{font-size:var(--fs-2)}
+.small{font-size:var(--fs-1)}
+.kpi .v{font-size:var(--fs-4)}
+.g-val{font-size:var(--fs-4)}
+/* «موثوق» stays (every fact carries its level — CLAUDE.md §8) but quiet; the two uncertain levels stand out */
+.conf.c-sure{background:transparent;border-color:var(--line2);color:var(--tx3)}
+.conf.c-est{color:#c4a8ff;border-color:#6d55a8}
+/* inline icons */
+.ic svg{width:18px;height:18px;display:block;margin:auto}

@@ -14,32 +14,54 @@ import { sessionReportHtml, openReport } from '../reports/session-report.js';
 // registered before anything touches storage, so the first failure is never missed
 addEventListener('car-tech-storefail', () => toast('المتصفح ما سمح بالتخزين الدائم — الجلسات والفحوصات تنحفظ لين تسكّر الصفحة بس', 'warn'), { once: true });
 
+// Line icons (inline SVG, one stroke style) instead of emoji and text symbols that every phone draws differently.
+const I = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON = {
+  dash: I('<path d="M4 13a8 8 0 0 1 16 0"/><path d="M12 13l4-4"/><path d="M4 17h16"/>'),
+  connect: I('<path d="M7 7l10 10-5 5V2l5 5-10 10"/>'),
+  map: I('<circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h6l4-5M13 12l4 5"/>'),
+  scan: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+  codes: I('<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17v.5"/>'),
+  ready: I('<path d="M5 12l4 4 10-10"/>'),
+  live: I('<path d="M3 12h4l3-7 4 14 3-7h4"/>'),
+  trip: I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>'),
+  sensors: I('<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'),
+  diag: I('<path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/>'),
+  wiring: I('<path d="M4 6h6v12h10M4 18h3M17 6h3"/><circle cx="10" cy="6" r="1.5"/><circle cx="17" cy="6" r="1.5"/>'),
+  twin: I('<path d="M3 17l5-5 4 3 8-8"/><path d="M15 7h5v5"/>'),
+  ai: I('<path d="M4 5h16v11H9l-5 4z"/>'),
+  services: I('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'),
+  reports: I('<path d="M6 2h9l4 4v16H6z"/><path d="M9 11h7M9 15h7M9 19h4"/>'),
+  settings: I('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
+  more: I('<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+};
+// Five groups, in the order a mechanic works: home, read the faults, watch it live, work out why, the rest.
 export const ROUTES = [
-  { id: 'dash', ic: '◉', t: 'لوحة القيادة', g: 'الأساس', v: V1.dashboard },
-  { id: 'connect', ic: '⌁', t: 'الاتصال والقطعة', g: 'الأساس', v: V1.connectView },
-  { id: 'map', ic: '⬡', t: 'خريطة الشبكة', g: 'الأساس', v: V1.mapView },
-  { id: 'scan', ic: '✚', t: 'الفحص الشامل', g: 'الأساس', v: V1.scanView },
-  { id: 'codes', ic: '⚠', t: 'الأعطال وأوضاع OBD', g: 'الأساس', v: V1.codesView },
-  { id: 'ready', ic: '✓', t: 'الجاهزية', g: 'الأساس', v: V1.readyView },
-  { id: 'live', ic: '◔', t: 'البيانات الحية', g: 'الأساس', v: V2.liveView },
-  { id: 'diag', ic: '✦', t: 'محلّل الأعطال', g: 'التحليل', v: V5.diagView },
-  { id: 'trip', ic: '⏱', t: 'مسجّل المشوار', g: 'التحليل', v: V2.tripView },
-  { id: 'wiring', ic: '⌇', t: 'المخططات الكهربائية', g: 'التحليل', v: V4.wiringView },
-  { id: 'twin', ic: '◈', t: 'المتابعة التنبّؤية', g: 'التحليل', v: V2.twinView },
-  { id: 'services', ic: '⚙', t: 'الخدمات والتحكّم', g: 'الأدوات', v: V3.servicesView },
-  { id: 'ai', ic: '✉', t: 'اسأل الفني', g: 'الأدوات', v: V3.aiView },
-  { id: 'sensors', ic: '◎', t: 'حساسات الجوال', g: 'الأدوات', v: V2.sensorsView },
-  { id: 'reports', ic: '☰', t: 'التقارير والسجل', g: 'السجل', v: V3.reportsView },
-  { id: 'settings', ic: '⚒', t: 'الإعدادات', g: 'السجل', v: V3.settingsView },
+  { id: 'dash', ic: ICON.dash, t: 'لوحة القيادة', g: 'الرئيسية', v: V1.dashboard },
+  { id: 'connect', ic: ICON.connect, t: 'الاتصال والقطعة', g: 'الرئيسية', v: V1.connectView },
+  { id: 'scan', ic: ICON.scan, t: 'الفحص الشامل', g: 'الفحص والأعطال', v: V1.scanView },
+  { id: 'codes', ic: ICON.codes, t: 'الأعطال وأوضاع OBD', g: 'الفحص والأعطال', v: V1.codesView },
+  { id: 'ready', ic: ICON.ready, t: 'الجاهزية', g: 'الفحص والأعطال', v: V1.readyView },
+  { id: 'map', ic: ICON.map, t: 'خريطة الشبكة', g: 'الفحص والأعطال', v: V1.mapView },
+  { id: 'live', ic: ICON.live, t: 'البيانات الحية', g: 'القراءات الحية', v: V2.liveView },
+  { id: 'trip', ic: ICON.trip, t: 'مسجّل المشوار', g: 'القراءات الحية', v: V2.tripView },
+  { id: 'sensors', ic: ICON.sensors, t: 'حساسات الجوال', g: 'القراءات الحية', v: V2.sensorsView },
+  { id: 'diag', ic: ICON.diag, t: 'محلّل الأعطال', g: 'التحليل', v: V5.diagView },
+  { id: 'wiring', ic: ICON.wiring, t: 'المخططات الكهربائية', g: 'التحليل', v: V4.wiringView },
+  { id: 'twin', ic: ICON.twin, t: 'المتابعة التنبّؤية', g: 'التحليل', v: V2.twinView },
+  { id: 'ai', ic: ICON.ai, t: 'اسأل الفني', g: 'التحليل', v: V3.aiView },
+  { id: 'services', ic: ICON.services, t: 'الخدمات والتحكّم', g: 'المزيد', v: V3.servicesView },
+  { id: 'reports', ic: ICON.reports, t: 'التقارير والسجل', g: 'المزيد', v: V3.reportsView },
+  { id: 'settings', ic: ICON.settings, t: 'الإعدادات', g: 'المزيد', v: V3.settingsView },
 ];
-const BOTTOM = ['dash', 'scan', 'live', 'ai'];
+const BOTTOM = ['dash', 'scan', 'live', 'diag'];
 let cleanup = null, current = null, routeSeq = 0;
 
 function buildNav() {
   const nav = $('#nav'); let g = '';
   nav.innerHTML = ROUTES.map(r => { const head = r.g !== g ? `<div class="nav-group">${(g = r.g)}</div>` : ''; return `${head}<a href="#/${r.id}" data-r="${r.id}"><span class="ic">${r.ic}</span><span>${r.t}</span><span class="badge err hidden" data-badge="${r.id}"></span></a>`; }).join('');
-  const SHORT = { dash: 'الرئيسية', scan: 'الفحص', live: 'الحية', ai: 'الفني' };
-  $('#bottombar').innerHTML = BOTTOM.map(id => `<a href="#/${id}" data-r="${id}"><span class="ic">${ROUTES.find(x => x.id === id).ic}</span>${SHORT[id]}</a>`).join('') + `<a href="#" id="moreBtn"><span class="ic">⋯</span>المزيد</a>`;
+  const SHORT = { dash: 'الرئيسية', scan: 'الفحص', live: 'الحية', diag: 'التحليل' };
+  $('#bottombar').innerHTML = BOTTOM.map(id => `<a href="#/${id}" data-r="${id}"><span class="ic">${ROUTES.find(x => x.id === id).ic}</span>${SHORT[id]}</a>`).join('') + `<a href="#" id="moreBtn"><span class="ic">${ICON.more}</span>المزيد</a>`;
   $('#moreSheet').innerHTML = `<div class="sheet-grid">${ROUTES.map(r => `<a href="#/${r.id}"><span class="ic">${r.ic}</span>${r.t}</a>`).join('')}</div>`;
   const openSheet = e => { e.preventDefault(); $('#moreSheet').classList.remove('hidden'); $('#sheetBackdrop').classList.remove('hidden'); };
   $('#moreBtn').onclick = openSheet; $('#menuBtn').onclick = openSheet;

@@ -11,7 +11,7 @@
 <link rel="icon" href="car-tech/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="car-tech/app.css">
 </head>
 <body>
@@ -32,13 +32,13 @@
 
   <div class="main">
     <header class="topbar glass" id="topbar">
-      <button class="icon-btn only-mobile" id="menuBtn" aria-label="القائمة">☰</button>
+      <button class="icon-btn only-mobile" id="menuBtn" aria-label="القائمة"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <div class="page-title" id="pageTitle">لوحة القيادة</div>
       <div class="top-status">
         <span class="demo-flag hidden" id="demoFlag">وضع تجريبي · بيانات نموذجية</span>
         <span class="stat-chip" id="voltChip" title="فولت البطارية من القطعة"><span class="dot"></span><span class="num" id="voltVal">--.-</span><small>V</small></span>
         <button class="conn-chip" id="connChip"><span class="dot"></span><span id="connText">غير متصل</span></button>
-        <button class="icon-btn hidden" id="voiceBtn" aria-label="أمر صوتي" title="أمر صوتي بالعربي">🎙</button>
+        <button class="icon-btn hidden" id="voiceBtn" aria-label="أمر صوتي" title="أمر صوتي بالعربي"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
       </div>
     </header>
     <div class="busy-bar hidden" id="busyBar" role="status" aria-live="polite"><i></i><span></span></div>

@@ -557,7 +557,7 @@ export function sensorsView(c) {
     const maxW = 1000, k = Math.min(1, maxW / im.width);
     box.innerHTML = `<canvas id="sC" style="width:100%;border-radius:12px;margin-top:10px;cursor:crosshair"></canvas><div class="small dim">اضغط على الصورة لوضع دائرة تأشير</div><input type="text" id="sNote" placeholder="ملاحظة (مثال: فيش حساس الأكسجين بنك1 متأكسد)"><div class="btn-row" style="margin-top:8px"><button class="btn primary" id="sSave">حفظ الصورة</button><button class="btn ghost" id="sUndo">تراجع</button></div>`;
     const cv = $('#sC', box); cv.width = im.width * k; cv.height = im.height * k; const g = cv.getContext('2d');
-    const marks = []; const paint = () => { g.drawImage(im, 0, 0, cv.width, cv.height); marks.forEach((m, i) => { g.strokeStyle = '#ff5468'; g.lineWidth = 4; g.shadowColor = '#ff5468'; g.shadowBlur = 8; g.beginPath(); g.arc(m.x, m.y, cv.width / 18, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0; g.fillStyle = '#ff5468'; g.font = `bold ${cv.width / 30}px Chakra Petch`; g.fillText(String(i + 1), m.x + cv.width / 16, m.y); }); };
+    const marks = []; const paint = () => { g.drawImage(im, 0, 0, cv.width, cv.height); marks.forEach((m, i) => { g.strokeStyle = '#ff5468'; g.lineWidth = 4; g.shadowColor = '#ff5468'; g.shadowBlur = 8; g.beginPath(); g.arc(m.x, m.y, cv.width / 18, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0; g.fillStyle = '#ff5468'; g.font = `bold ${cv.width / 30}px IBM Plex Sans Arabic`; g.fillText(String(i + 1), m.x + cv.width / 16, m.y); }); };
     paint();
     cv.onclick = e => { const r = cv.getBoundingClientRect(); marks.push({ x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }); paint(); };
     $('#sUndo', box).onclick = () => { marks.pop(); paint(); };

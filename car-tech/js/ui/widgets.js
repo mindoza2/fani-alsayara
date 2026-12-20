@@ -1,4 +1,4 @@
-// Visual widgets: circular gauges, glowing charts, network map, wiring diagrams.
+// Visual widgets: circular gauges, flat charts, network map, wiring diagrams.
 import { esc, fmtNum, conf, maxOf, minOf } from '../common/util.js';
 import { PIDS, rangeStatus } from '../protocol/obd.js';
 
@@ -27,10 +27,10 @@ export function gaugeEl({ name, unit, min, max, ok, warn, removable }) {
     <filter id="${id}f" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
     <path d="${arc(A0, A0 + SW, 90)}" stroke="rgba(120,170,255,.08)" stroke-width="14" fill="none" stroke-linecap="round"/>
     ${zones}${ticks}
-    <path class="val" d="${arc(A0, A0 + 0.01, 90)}" stroke="url(#${id})" stroke-width="10" fill="none" stroke-linecap="round" filter="url(#${id}f)"/>
-    <circle class="ndl" cx="${pt(A0, 90)[0]}" cy="${pt(A0, 90)[1]}" r="5" fill="#fff" filter="url(#${id}f)"/>
-    <text x="30" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle" direction="ltr">${fmtNum(min)}</text>
-    <text x="170" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle" direction="ltr">${fmtNum(max)}</text>
+    <path class="val" d="${arc(A0, A0 + 0.01, 90)}" stroke="#4cc3e6" stroke-width="10" fill="none" stroke-linecap="round"/>
+    <circle class="ndl" cx="${pt(A0, 90)[0]}" cy="${pt(A0, 90)[1]}" r="5" fill="#fff"/>
+    <text x="30" y="160" fill="#6b7d98" font-size="10" font-family="IBM Plex Sans Arabic" text-anchor="middle" direction="ltr">${fmtNum(min)}</text>
+    <text x="170" y="160" fill="#6b7d98" font-size="10" font-family="IBM Plex Sans Arabic" text-anchor="middle" direction="ltr">${fmtNum(max)}</text>
   </svg>
   <div class="g-val num">--</div>
   <div class="g-name">${esc(name)} <span class="g-unit">${esc(unit || '')}</span></div>
@@ -44,6 +44,8 @@ export function gaugeEl({ name, unit, min, max, ok, warn, removable }) {
     vt.textContent = Number(v).toFixed(dec);
     div.classList.remove('st-ok', 'st-warn', 'st-bad');
     if (status?.st && status.st !== 'na') div.classList.add('st-' + status.st);
+    // the arc carries the state colour (green / amber / red), neutral accent when there is no range
+    valP.setAttribute('stroke', { ok: '#33e39b', warn: '#ffb547', bad: '#ff5468' }[status?.st] || '#4cc3e6');
     st.innerHTML = status?.st === 'ok' ? '<span style="color:var(--gr)">● ضمن الطبيعي</span>' : status?.st === 'warn' ? '<span style="color:var(--am)">● قرب الحد</span>' : status?.st === 'bad' ? '<span style="color:var(--rd)">● خارج الطبيعي</span>' : `<span class="dim">${esc(status?.note || 'لا يوجد نطاق مرجعي')}</span>`;
   };
   return div;
@@ -74,13 +76,13 @@ export function drawChart(cv, series, opts = {}) {
   const X = t => pad.l + (w - pad.l - pad.r) * ((t - t0) / ((t1 - t0) || 1));
   const Y = v => pad.t + (hgt - pad.t - pad.b) * (1 - (v - mn) / (mx - mn));
   if (opts.band) { c.fillStyle = 'rgba(51,227,155,.07)'; c.fillRect(pad.l, Y(opts.band[1]), w - pad.l - pad.r, Y(opts.band[0]) - Y(opts.band[1])); c.strokeStyle = 'rgba(51,227,155,.25)'; c.setLineDash([4, 4]); [opts.band[0], opts.band[1]].forEach(v => { c.beginPath(); c.moveTo(pad.l, Y(v)); c.lineTo(w - pad.r, Y(v)); c.stroke(); }); c.setLineDash([]); }
-  c.strokeStyle = 'rgba(120,170,255,.08)'; c.fillStyle = '#6b7d98'; c.font = '10px Chakra Petch'; c.textAlign = 'right';
+  c.strokeStyle = 'rgba(120,170,255,.08)'; c.fillStyle = '#6b7d98'; c.font = '10px IBM Plex Sans Arabic'; c.textAlign = 'right';
   for (let i = 0; i <= 4; i++) { const v = mn + (mx - mn) * i / 4; const y = Y(v); c.beginPath(); c.moveTo(pad.l, y); c.lineTo(w - pad.r, y); c.stroke(); c.fillText(Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1), pad.l - 6, y + 3); }
   (opts.events || []).forEach(e => { if (e.t < t0) return; const x = X(e.t); c.strokeStyle = e.kind === 'bad' ? 'rgba(255,84,104,.6)' : 'rgba(255,181,71,.5)'; c.beginPath(); c.moveTo(x, pad.t); c.lineTo(x, hgt - pad.b); c.stroke(); });
   for (const s of series) {
     const d = s.data.filter(p => p[0] >= t0 && p[1] != null);
     if (!d.length) continue;
-    c.save(); c.shadowColor = s.color; c.shadowBlur = 10; c.strokeStyle = s.color; c.lineWidth = 2; c.lineJoin = 'round';
+    c.save(); c.strokeStyle = s.color; c.lineWidth = 2; c.lineJoin = 'round';
     c.beginPath(); d.forEach((p, i) => i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1]))); c.stroke(); c.restore();
     if (series.length === 1) {
       const g = c.createLinearGradient(0, pad.t, 0, hgt - pad.b); g.addColorStop(0, s.color + '33'); g.addColorStop(1, s.color + '00');
@@ -93,7 +95,7 @@ export function sparkline(values, color = '#3de0ff', w = 120, h = 34) {
   const v = values.filter(x => x != null); if (v.length < 2) return '<span class="dim small">—</span>';
   const mn = minOf(v), mx = maxOf(v), sp = mx - mn || 1;
   const pts = v.map((x, i) => `${(i / (v.length - 1) * (w - 4) + 2).toFixed(1)},${(h - 3 - (x - mn) / sp * (h - 6)).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" style="filter:drop-shadow(0 0 3px ${color})"/></svg>`;
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2"/></svg>`;
 }
 
 /* ---------------- network map ---------------- */
@@ -105,10 +107,10 @@ export function netmapSvg(nodes, { busName = 'شبكة CAN' } = {}) {
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans Arabic" style="direction:ltr"><style>text{direction:rtl}</style>
   <defs><filter id="nglow" filterUnits="userSpaceOnUse" x="-50" y="-50" width="${W + 100}" height="${H + 100}"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
   <linearGradient id="busg" x1="0" x2="1"><stop offset="0" stop-color="#2f7bff"/><stop offset="1" stop-color="#3de0ff"/></linearGradient></defs>
-  <line x1="150" y1="${busY}" x2="${W - 30}" y2="${busY}" stroke="url(#busg)" stroke-width="5" stroke-linecap="round" filter="url(#nglow)"/>
+  <line x1="150" y1="${busY}" x2="${W - 30}" y2="${busY}" stroke="url(#busg)" stroke-width="5" stroke-linecap="round"/>
   <line x1="150" y1="${busY + 9}" x2="${W - 30}" y2="${busY + 9}" stroke="#1f6fb8" stroke-width="2" opacity=".6"/>
   <text x="16" y="${busY + 56}" fill="#6b7d98" font-size="10.5" text-anchor="end">${esc(busName)}</text>
-  <g class="node" data-key="__adapter"><rect x="16" y="${busY - 34}" width="124" height="68" rx="14" fill="rgba(61,224,255,.12)" stroke="#3de0ff" stroke-width="1.5" filter="url(#nglow)"/>
+  <g class="node" data-key="__adapter"><rect x="16" y="${busY - 34}" width="124" height="68" rx="14" fill="rgba(61,224,255,.12)" stroke="#3de0ff" stroke-width="1.5"/>
   <text x="78" y="${busY - 6}" fill="#e6eefb" font-size="13" text-anchor="middle" font-weight="600">قطعة الفحص</text><text x="78" y="${busY + 15}" fill="#9fb0c9" font-size="11" text-anchor="middle">فيش OBD</text></g>`;
   main.forEach((n, i) => {
     const col = Math.floor(i / 2), up = i % 2 === 0;
@@ -117,9 +119,9 @@ export function netmapSvg(nodes, { busName = 'شبكة CAN' } = {}) {
     const ly = up ? y + h : y;
     s += `<line x1="${x + w / 2}" y1="${ly}" x2="${x + w / 2}" y2="${busY + (up ? 0 : 9)}" stroke="${c}" stroke-width="2" ${n.status === 'noresp' ? 'stroke-dasharray="5 5"' : ''} opacity=".8"/>
     <circle cx="${x + w / 2}" cy="${busY + (up ? 0 : 9)}" r="4" fill="${c}"/>
-    <g class="node" data-key="${esc(n.key)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${c}1f" stroke="${c}" stroke-width="1.6" ${n.status === 'noresp' ? 'stroke-dasharray="6 4"' : ''} filter="url(#nglow)"/>
+    <g class="node" data-key="${esc(n.key)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${c}1f" stroke="${c}" stroke-width="1.6" ${n.status === 'noresp' ? 'stroke-dasharray="6 4"' : ''}/>
     <text x="${x + w / 2}" y="${y + 24}" fill="#e6eefb" font-size="12" text-anchor="middle" font-weight="600">${esc(trunc(n.name, 27))}</text>
-    <text x="${x + w / 2}" y="${y + 44}" fill="#9fb0c9" font-size="11" text-anchor="middle" font-family="Chakra Petch">${esc(n.addr || '')}</text>
+    <text x="${x + w / 2}" y="${y + 44}" fill="#9fb0c9" font-size="11" text-anchor="middle" font-family="IBM Plex Sans Arabic">${esc(n.addr || '')}</text>
     <text x="${x + w / 2}" y="${y + 66}" fill="${c}" font-size="11.5" text-anchor="middle">${esc(n.badge || NODE_COLORS[n.status]?.[1] || '')}</text></g>`;
   });
   if (out.length) {
@@ -165,7 +167,7 @@ export function wiringSvg(c, { live = {}, checks = [], selected = null } = {}) {
     const d = Math.abs(y1 - y2) < 1 ? `M${x1} ${y1} H${x2}` : Math.abs(a.x - b.x) < 60 ? `M${x1} ${y1} V${(y1 + y2) / 2} H${x2} V${y2}` : `M${x1} ${y1} H${mx} V${y2} H${x2}`;
     const sel = selected === 'w' + k;
     s += `<g class="wire" data-w="${k}"><path d="${d}" stroke="transparent" stroke-width="16" fill="none"/>
-      <path d="${d}" stroke="${col}" stroke-width="${sel ? 5 : 3}" fill="none" filter="url(#wglow)" ${chk?.st === 'bad' ? 'stroke-dasharray="10 6"' : ''} ${w.conf === 'est' ? 'stroke-opacity=".7"' : ''}/>`;
+      <path d="${d}" stroke="${col}" stroke-width="${sel ? 5 : 3}" fill="none" ${chk?.st === 'bad' ? 'stroke-dasharray="10 6"' : ''} ${w.conf === 'est' ? 'stroke-opacity=".7"' : ''}/>`;
     s += '</g>';
     const vert = Math.abs(a.x - b.x) < 60 && (w.a || w.b);
     const ly = vert ? (y1 + y2) / 2 : Math.abs(y1 - y2) < 1 ? y1 - 8 : y2 - 8;
@@ -177,7 +179,7 @@ export function wiringSvg(c, { live = {}, checks = [], selected = null } = {}) {
     if (lv != null || chk) {
       const txt = lv != null ? (typeof lv === 'number' ? lv.toFixed(Math.abs(lv) < 20 ? 2 : 0) : lv) : '';
       const cw = 66, bx = vert ? lx : lx - cw / 2, by = ly + 6;
-      labels += `<rect x="${bx}" y="${by}" width="${cw}" height="20" rx="6" fill="rgba(5,9,15,.92)" stroke="${stc || col}"/><text x="${bx + cw / 2}" y="${by + 14}" fill="${stc || '#fff'}" font-size="11" text-anchor="middle" font-family="Chakra Petch">${chk?.st === 'bad' ? '✕ ' : chk?.st === 'ok' ? '✓ ' : ''}${esc(String(txt))}</text>`;
+      labels += `<rect x="${bx}" y="${by}" width="${cw}" height="20" rx="6" fill="rgba(5,9,15,.92)" stroke="${stc || col}"/><text x="${bx + cw / 2}" y="${by + 14}" fill="${stc || '#fff'}" font-size="11" text-anchor="middle" font-family="IBM Plex Sans Arabic">${chk?.st === 'bad' ? '✕ ' : chk?.st === 'ok' ? '✓ ' : ''}${esc(String(txt))}</text>`;
     }
     labels += '</g>';
   });
