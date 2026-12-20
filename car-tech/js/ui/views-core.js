@@ -47,7 +47,7 @@ function connectCta() {
   return `<div class="card glow"><div class="hero"><div style="flex:1;min-width:240px"><div class="big">ابدأ بالاتصال بقطعة الفحص</div>
     <p class="muted">ركّب قطعة ELM327 في فيش الفحص تحت الدركسون، شغّل السويتش (ON) أو المكينة، ثم اضغط اتصال.</p>
     ${s.ok ? '' : `<div class="warn">${esc(s.why)}</div>`}</div>
-    <div class="btn-row"><button class="btn primary lg" data-act="ble" ${s.ok ? '' : 'disabled'}>⌁ اتصال عبر البلوتوث</button><button class="btn lg" data-act="demo">تجربة الوضع التجريبي</button></div></div></div>`;
+    <div class="btn-row"><button class="btn primary lg" data-act="ble" ${s.ok ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5-10 10"/></svg> اتصال عبر البلوتوث</button><button class="btn lg" data-act="demo">تجربة الوضع التجريبي</button></div></div></div>`;
 }
 export function wireConnectButtons(root, after) {
   root.querySelectorAll('[data-act=ble]').forEach(b => b.onclick = () => doConnect('ble', after));
@@ -83,7 +83,7 @@ export function dashboard(c) {
         <div class="mono muted" style="font-size:15px">${esc(v.vin || '')}</div>
         ${v.vinInfo && !v.vinInfo.checkOk ? '<div class="small" style="color:var(--am)">رقم التحقق في VIN لا يطابق المعيار الأمريكي (طبيعي لبعض السيارات غير الأمريكية)</div>' : ''}</div></div>
         <dl class="kv" style="margin-top:8px"><dt>البروتوكول</dt><dd>${esc(app.conn.elm?.info.protocolName || '—')}</dd><dt>المكينة</dt><dd>${esc(v.engine || (vehDisplacement() ? vehDisplacement() + 'L' : 'غير محددة'))}</dd></dl>`
-      : `<div class="empty"><div class="big">🚗</div>لم تُعرّف السيارة بعد. عند الاتصال يُقرأ رقم الهيكل تلقائيًا، أو اخترها يدويًا من صفحة الاتصال.</div>`}
+      : `<div class="empty"><div class="big"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 16v-3l2-5h14l2 5v3H3z"/><circle cx="7.5" cy="16.5" r="1.5"/><circle cx="16.5" cy="16.5" r="1.5"/></svg></div>لم تُعرّف السيارة بعد. عند الاتصال يُقرأ رقم الهيكل تلقائيًا، أو اخترها يدويًا من صفحة الاتصال.</div>`}
       </div>
       <div class="card"><h3>الاتصال</h3><div class="kpi"><div class="v" style="font-size:20px">${esc({ on: 'متصل', off: 'غير متصل', connecting: 'جارٍ الاتصال', reconnecting: 'إعادة اتصال', adapter: 'القطعة فقط', err: 'خطأ' }[app.conn.state])}</div><div class="l">${esc(app.conn.transport?.name || '—')}</div></div>
         <div class="btn-row" style="margin-top:10px">${connected() ? '<button class="btn sm" id="dDisc">قطع الاتصال</button>' : '<a class="btn sm" href="#/connect">الاتصال</a>'}</div></div>
@@ -143,7 +143,7 @@ export function connectView(c) {
     <div class="card raised"><div class="card-head"><h2>قطعة الفحص</h2><span class="sp"></span><span class="badge ${connected() ? 'ok' : ''}">${esc({ on: 'متصل', off: 'غير متصل', connecting: 'جارٍ الاتصال', reconnecting: 'إعادة اتصال', adapter: 'القطعة فقط', err: 'خطأ' }[app.conn.state])}</span></div>
       ${s.ok ? '<div class="small muted">متصفحك يدعم Web Bluetooth ✓</div>' : `<div class="warn">${esc(s.why)}</div>`}
       <div class="btn-row" style="margin:12px 0">
-        ${app.conn.state === 'off' || app.conn.state === 'err' ? `<button class="btn primary" data-act="ble" ${s.ok ? '' : 'disabled'}>⌁ اتصال عبر البلوتوث</button><button class="btn" data-act="demo">الوضع التجريبي</button>` : '<button class="btn danger" id="cDisc">قطع الاتصال</button>'}
+        ${app.conn.state === 'off' || app.conn.state === 'err' ? `<button class="btn primary" data-act="ble" ${s.ok ? '' : 'disabled'}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5-10 10"/></svg> اتصال عبر البلوتوث</button><button class="btn" data-act="demo">الوضع التجريبي</button>` : '<button class="btn danger" id="cDisc">قطع الاتصال</button>'}
       </div>
       <div class="hint">يعمل مع أي محوّل ELM327 بالبلوتوث منخفض الطاقة (BLE). البرنامج يكتشف خدمات القطعة ويختار خاصيتي الكتابة والإشعار حسب خصائصهما. القيم المختبرة لـ KONNWEI KDIAG (FFF0 / FFF2 / FFF1) تُستخدم كمرجع لترجيح الاختيار فقط.</div>
       <label class="f">سجل الاتصال</label><div class="log" id="connLog"></div>

@@ -352,3 +352,4 @@ h1{font-size:var(--fs-4)} h2{font-size:var(--fs-3)} h3{font-size:var(--fs-2)}
 .conf.c-est{color:#c4a8ff;border-color:#6d55a8}
 /* inline icons */
 .ic svg{width:18px;height:18px;display:block;margin:auto}
+.kpi .v{unicode-bidi:plaintext;text-align:right} /* "14.30 V" keeps its unit after the number inside RTL pages */
