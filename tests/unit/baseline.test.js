@@ -31,3 +31,13 @@ test('DTC library: P0430 is a sure SAE definition', () => assert.equal(describeD
 
 test('safety: airbag deployment routines are blocked', () => assert.ok(routineBlocked(0xe201)));
 test('safety: writing data by identifier is flagged dangerous', () => assert.ok(terminalCheck('2EF19000').danger));
+
+// regressions caught after the split: names left behind in the module they were cut from
+import { setVehicle, app } from '../../car-tech/js/scan/core.js';
+import { computeStats } from '../../car-tech/js/analysis/session-findings.js';
+test('setVehicle groups a hand-typed GM make', () => { setVehicle({ make: 'GMC' }); assert.equal(app.vehicle.group, 'GM'); });
+test('computeStats sorts GM readings next to standard ones', () => {
+  const pts = [[0, 1], [1000, 2]];
+  const r = { t: 0, tEnd: 2000, series: { a: { pid: 0x0c, ecu: '7E8', pts }, b: { pid: 0x1940, ecu: '7EA', gm: true, name: 'x', pts }, c: { pid: 0x1154, ecu: '7E8', gm: true, name: 'y', pts } } };
+  assert.ok(computeStats(r));
+});

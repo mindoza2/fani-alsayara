@@ -1,0 +1,34 @@
+// General Motors (Chevrolet, GMC, Cadillac, Buick).
+import generic from '../generic.js';
+import * as enhanced from './enhanced.js';
+
+// GM full-size trucks and SUVs (GMT900, 2007–2013): the 8th character of the VIN is the engine.
+// Only the codes confirmed for those years; anything else stays unknown. Source: GM VIN decoder charts; confidence: sure.
+const GMT900_ENG = { X: [4.3, 6, 'LU3 4.3L V6'], A: [4.8, 8, 'L20 4.8L V8'], 0: [5.3, 8, 'LMG 5.3L V8'], 3: [5.3, 8, 'LC9 5.3L V8'], 2: [6.2, 8, 'L9H 6.2L V8'], F: [6.2, 8, 'L94 6.2L V8'] };
+function engineFromVin(vin, year) {
+  if (!/^[123]G[CTNK]/.test(vin) || !year || year < 2007 || year > 2013) return null;
+  const c = vin[7];
+  if (year < 2010 && c !== 'X') return null;
+  const e = GMT900_ENG[c]; return e ? { disp: e[0], cyl: e[1], name: e[2], src: 'vin' } : null;
+}
+
+// From 2007 GM uses Regulated Voltage Control (RVC): with a charged battery and light loads the computer
+// lowers charging on purpose to about 12.6–13.1V ("fuel economy mode") and raises it under load — normal
+// operation, not a weak alternator. Source: GM service information, RVC description; confidence: sure.
+const RVC = { strategy: 'regulated', ok: [12.6, 14.8], warn: [12.4, 15.2], note: 'جنرال موتورز (نظام RVC): 12.6–13.1V بدون أحمال والبطارية مشحونة طبيعي، وتحت حِمل (أنوار/مكيف/مروحة) يرتفع إلى ~13.9–14.5V' };
+
+export default {
+  ...generic,
+  id: 'gm',
+  label: 'جنرال موتورز',
+  group: 'GM',
+  match: /Chevrolet|GMC|Cadillac|Buick/,
+  engineFromVin,
+  charging: year => (year || 0) >= 2007 ? RVC : generic.charging(year),
+  // GMLAN high-speed diagnostic addresses (responses at +0x400). Confidence: best effort.
+  addressRanges: [{ id: 'gmlan', name: 'نطاق GMLAN عالي السرعة 240–25F (رد 640–65F)', from: 0x240, to: 0x25f, off: 0x400, conf: 'best', quick: true }],
+  // Body computers on the single-wire GMLAN (DLC pin 1): an ELM327 cannot talk on it.
+  unreachable: [{ key: 'unreach:swcan', status: 'unreach', name: 'شبكة GMLAN منخفضة السرعة (طرف 1)', conf: 'best', note: 'سيارات GM تستخدم شبكة سلك واحد على الطرف 1 لبعض الكمبيوترات. محوّل ELM327 لا يصل لهذا الطرف، فالكمبيوترات عليها خارج الوصول.' }],
+  // Mode $22 readings and GMLAN identification.
+  enhanced: { tag: 'GM', label: 'جنرال موتورز', readBatch: enhanced.readGmBatch, pidInfo: enhanced.gmPidInfo, order: enhanced.gmOrder, reset: enhanced.resetGm, supported: enhanced.gmSupported, identify: enhanced.identify },
+};

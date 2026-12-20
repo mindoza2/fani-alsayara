@@ -10,6 +10,7 @@ import { store, settings } from '../common/store.js';
 import { decodeVin } from '../vehicle/vin.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
+import { groupOf, profileFor, makeRanges } from '../makes/index.js';
 
 const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
 
@@ -237,7 +238,7 @@ async function adoptVin(vin) {
 }
 export function setVehicle(v) {
   const d = v.vin ? decodeVin(v.vin) : {};
-  app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || d.year || app.vehicle.year, group: d.group || MAKE_GROUP(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
+  app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});
   bus.emit('data');
 }
@@ -286,7 +287,7 @@ export async function fullScan({ modules = true, fullRange = false } = {}) {
 }
 export async function scanModules({ fullRange = false, progress = () => {} } = {}) {
   const group = app.vehicle.group;
-  const ranges = RANGES.filter(r => fullRange || r.quick).filter(r => !r.makes || fullRange || !group || r.makes.includes(group));
+  const ranges = [...RANGES, ...makeRanges(app.vehicle, fullRange || !group)].filter(r => fullRange || r.quick);
   for (const extra of app.lib.modules.filter(m => m.req)) {
     const req = parseInt(extra.req, 16), res = parseInt(extra.res || '0', 16) || req + 8;
     if (!(req >= 0 && req <= 0x7ff) || ranges.some(r => req >= r.from && req <= r.to)) continue;
@@ -342,7 +343,7 @@ export function finalizeStatuses() {
   for (const c of lost) app.ecus.set('ghost:' + c, { key: 'ghost:' + c, ghost: true, name: U_EXPECT[c], status: 'noresp', addr: 'متوقّع من الكود ' + c, conf: 'best', note: `كمبيوتر آخر سجّل الكود ${c} (فقد الاتصال) — إن ظهر هذا الكمبيوتر في المسح فالفقد كان متقطعًا.` });
   // unreachable networks
   for (const k of [...app.ecus.keys()]) if (k.startsWith('unreach:')) app.ecus.delete(k);
-  if (app.vehicle.group === 'GM') app.ecus.set('unreach:swcan', { key: 'unreach:swcan', status: 'unreach', name: 'شبكة GMLAN منخفضة السرعة (طرف 1)', conf: 'best', note: 'سيارات GM تستخدم شبكة سلك واحد على الطرف 1 لبعض الكمبيوترات. محوّل ELM327 لا يصل لهذا الطرف، فالكمبيوترات عليها خارج الوصول.' });
+  for (const u of profileFor(app.vehicle).unreachable) app.ecus.set(u.key, { ...u });
   if (app.conn.elm && !app.conn.elm.isCan) app.ecus.set('unreach:legacy', { key: 'unreach:legacy', status: 'unreach', name: 'الكمبيوترات غير القياسية', conf: 'best', note: 'على البروتوكولات القديمة (غير CAN) تصل القطعة للكمبيوترات القياسية فقط.' });
   bus.emit('data');
 }

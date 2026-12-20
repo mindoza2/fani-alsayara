@@ -2,6 +2,7 @@ import { decodeVin } from '../vehicle/vin.js';
 import { vehDisplacement } from '../vehicle/vehicle.js';
 import { startLive, stopLive } from '../live/poll.js';
 import { terminalCheck } from '../protocol/safety.js';
+import { MAKES } from '../makes/index.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
 import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from '../common/util.js';
 import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, requireConn } from '../scan/core.js';
@@ -168,7 +169,7 @@ export function connectView(c) {
       <div class="small muted">يُقرأ رقم الهيكل تلقائيًا عند الاتصال (AutoVIN). يمكنك إدخاله أو اختيار السيارة يدويًا.</div>
       <label class="f">رقم الهيكل VIN</label><input type="text" id="vVin" class="mono" maxlength="17" value="${esc(v.vin || '')}" placeholder="17 خانة">
       <div class="grid g3" style="gap:8px"><div><label class="f">الشركة</label><input type="text" id="vMake" value="${esc(v.make || '')}" list="makes"></div><div><label class="f">الطراز</label><input type="text" id="vModel" value="${esc(v.model || '')}"></div><div><label class="f">السنة</label><input type="number" id="vYear" value="${esc(v.year || '')}"></div></div>
-      <datalist id="makes">${['Chevrolet', 'GMC', 'Cadillac', 'Ford', 'Toyota', 'Lexus', 'Nissan', 'Hyundai', 'Kia', 'Honda', 'Mazda', 'Mitsubishi', 'BMW', 'Mercedes-Benz', 'Volkswagen', 'Audi', 'Jeep', 'Dodge', 'Ram'].map(m => `<option value="${m}">`).join('')}</datalist>
+      <datalist id="makes">${MAKES.map(m => `<option value="${m}">`).join('')}</datalist>
       <div class="grid g2" style="gap:8px"><div><label class="f">المكينة (وصف)</label><input type="text" id="vEng" value="${esc(v.engine || '')}" placeholder="مثال: V8 6.2L"></div><div><label class="f">سعة المكينة (لتر) — للتقديرات</label><input type="number" step="0.1" id="vDisp" value="${esc(vehDisplacement() || '')}"></div></div>
       <label class="f" style="margin-top:10px">تعديلات على السيارة <span class="dim small">(تغيّر ترجيح أسباب الأعطال في «محلّل الأعطال»)</span></label>
       <div class="row wrap small" style="gap:6px 14px">${[['mSwap', 'swap', 'المكينة مركّبة (سواب)'], ['mTune', 'tune', 'برمجة الكمبيوتر معدّلة (تيون)'], ['mAfm', 'afmOff', 'بدون نظام AFM'], ['mO2', 'rearO2Off', 'الحساسات/الدبات الخلفية ملغاة'], ['mAbs', 'absKill', 'فيها قاطع ABS']].map(([id, k, t]) => `<label class="chk"><input type="checkbox" id="${id}" ${v.mods?.[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div>

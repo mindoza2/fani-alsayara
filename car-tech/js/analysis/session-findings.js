@@ -2,7 +2,7 @@
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
 import { PIDS, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
 import { linreg } from '../common/util.js';
-import { gmPidInfo } from '../makes/gm/enhanced.js';
+import { enhancedPidInfo, enhancedOrder } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
 function at(s, t, win = 15000) { // value of a series at time t (last point before t, within 15 s)
   if (!s) return null; let lo = 0, hi = s.pts.length - 1, k = -1;
@@ -72,7 +72,7 @@ export function computeStats(r) {
   S.series = Object.entries(r.series || {}).map(([k, s]) => {
     if (s.text) return { k, pid: s.pid, ecu: s.ecu, name: s.name, unit: s.unit, text: true, n: s.pts.length, values: [...new Set(s.pts.map(p => p[1]))].slice(0, 8), last: s.pts.at(-1)?.[1] };
     const v = s.pts.map(p => p[1]); if (!v.length) return null;
-    let rg = PIDS[s.pid]?.[7] || (s.gm ? gmPidInfo(s.pid)?.rg : null); let bad = 0, warn = 0, n = 0;
+    let rg = PIDS[s.pid]?.[7] || (s.gm ? enhancedPidInfo(s)?.rg : null); let bad = 0, warn = 0, n = 0;
     if (s.pid === 0x42) { const cr = chargeRange(r.vehicle, s.ecu); rg = { ok: cr.ok, warn: cr.warn, when: 'running', rvc: cr.rvc }; }
     if (rg) for (const [t, x] of s.pts) {
       if (rg.when === 'running' && engineOn(t) !== true) continue;
@@ -81,7 +81,7 @@ export function computeStats(r) {
       if (x < rg.warn[0] || x > rg.warn[1]) bad++; else if (x < rg.ok[0] || x > rg.ok[1]) warn++;
     }
     return { k, pid: s.pid, ecu: s.ecu, name: s.name, unit: s.unit, gm: !!s.gm, conf: s.conf || null, n: v.length, min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length, last: v[v.length - 1], judged: n, bad, warn, range: rg || null };
-  }).filter(Boolean).sort((a, b) => (a.gm - b.gm) || (a.gm ? gmOrder(a.k) - gmOrder(b.k) || String(a.ecu).localeCompare(String(b.ecu)) : (a.pid - b.pid) || String(a.ecu).localeCompare(String(b.ecu))));
+  }).filter(Boolean).sort((a, b) => (a.gm - b.gm) || (a.gm ? enhancedOrder(a, a.k) - enhancedOrder(b, b.k) || String(a.ecu).localeCompare(String(b.ecu)) : (a.pid - b.pid) || String(a.ecu).localeCompare(String(b.ecu))));
   S.codes = Object.keys(r.codes || {}).length;
   return S;
 }

@@ -10,7 +10,7 @@ import { circuitFor, getCircuit, CIRCUIT_LIST, chainCheck } from '../analysis/di
 import { wiringSvg, ROLE } from './widgets.js';
 import { params } from './nav.js';
 import { settings, saveSettings } from '../common/store.js';
-import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from '../makes/gm/wiring.js';
+import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from '../makes/index.js';
 
 const connected = () => app.conn.ready;
 const KIND = { ecm: 'كمبيوتر', part: 'قطعة', fuse: 'فيوز', relay: 'مقاومة/ريليه', batt: 'بطارية', dlc: 'فيش الفحص' };

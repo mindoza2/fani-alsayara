@@ -10,7 +10,6 @@ import { dtcFromBytes } from './obd.js';
 export const RANGES = [
   { id: 'obd', name: 'نطاق OBD القياسي 7E0–7E7', from: 0x7e0, to: 0x7e7, off: 8, conf: 'sure', quick: true },
   { id: 'uds7', name: 'نطاق UDS الشائع 700–7DF', from: 0x700, to: 0x7df, off: 8, conf: 'best' },
-  { id: 'gmlan', name: 'نطاق GMLAN عالي السرعة 240–25F (رد 640–65F)', from: 0x240, to: 0x25f, off: 0x400, conf: 'best', makes: ['GM'], quick: true },
 ];
 // ISO 14229 standard identification DIDs (names are standard → sure)
 export const STD_DIDS = {

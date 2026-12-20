@@ -7,10 +7,10 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // adapter's log, and the raw data as a CSV file inside the report.
 import { esc, fmtDate } from '../common/util.js';
 import { describeDtc } from '../analysis/dtcdb.js';
-import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
+import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
-import { gmPidInfo } from '../makes/gm/enhanced.js';
+import { enhancedPidInfo } from '../makes/index.js';
 
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:20px;line-height:1.6}
@@ -44,8 +44,8 @@ const DESC = {
   0x46: 'حرارة الجو.', 0x47: 'حساس الثروتل الثاني.', 0x49: 'دعسة البنزين — الحساس الأول.', 0x4a: 'دعسة البنزين — الحساس الثاني.', 0x4c: 'فتحة الثروتل اللي يطلبها الكمبيوتر من الموتور.',
   0x4d: 'دقائق التشغيل واللمبة مضاءة.', 0x4e: 'دقائق منذ مسح الأعطال.', 0x5c: 'حرارة زيت المكينة.', 0x5e: 'معدل استهلاك الوقود.', 0xa6: 'عدّاد المسافة من الكمبيوتر.',
 };
-const descOf = s => s.gm ? gmPidInfo(s.pid)?.d || '' : DESC[s.pid] || '';
-const rangeOf = s => { const rg = s.range || (s.gm ? gmPidInfo(s.pid)?.rg : PIDS[s.pid]?.[7]); return rg ? `${n2(rg.ok[0])}–${n2(rg.ok[1])}${rg.when === 'warm' ? ' (حارّة)' : rg.when === 'running' ? ' (شغالة)' : ''}` : '—'; };
+const descOf = s => s.gm ? enhancedPidInfo(s)?.d || '' : DESC[s.pid] || '';
+const rangeOf = s => { const rg = s.range || (s.gm ? enhancedPidInfo(s)?.rg : PIDS[s.pid]?.[7]); return rg ? `${n2(rg.ok[0])}–${n2(rg.ok[1])}${rg.when === 'warm' ? ' (حارّة)' : rg.when === 'running' ? ' (شغالة)' : ''}` : '—'; };
 const n2 = v => v == null || Number.isNaN(v) ? '—' : Number.isInteger(v) ? String(v) : Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
 const dur = ms => { const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h} س ${m} د` : `${m} د ${s % 60} ث`; };
 const clock = t => new Date(t).toLocaleTimeString('ar-SA-u-ca-gregory-nu-latn', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -111,7 +111,7 @@ export function sessionReportHtml(r) {
   const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
   const label = s => `${nameOf(s)} — ${who(s.ecu)}`;
-  const rvcCar = /GM|Chevrolet|GMC/.test(v.group || v.make || '') && (+v.year || 0) >= 2007;
+  const rvcCar = chargeRange(v).rvc;
   const hasWarm = F.some(f => /حرارة المكينة/.test(f.t)), hasCharge = !!S.ecmV;
   const flags = [];
   if (codes.length) flags.push(['bad', `${codes.length} كود عطل ظهر خلال الجلسة${codes.filter(c => c.present).length !== codes.length ? ` (${codes.filter(c => !c.present).length} اختفى قبل النهاية)` : ''}`]);

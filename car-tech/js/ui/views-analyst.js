@@ -7,7 +7,7 @@ import { app } from '../scan/core.js';
 import { PIDS } from '../protocol/obd.js';
 import { params } from './nav.js';
 import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
-import { srcBadge } from '../makes/gm/wiring.js';
+import { srcBadge } from '../makes/index.js';
 import { session } from '../live/session.js';
 
 const connected = () => app.conn.ready;

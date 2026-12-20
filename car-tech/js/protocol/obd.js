@@ -1,6 +1,7 @@
 // Standard OBD-II layer (SAE J1979 + best-effort J1979-2 / OBDonUDS).
 // Everything here is discovered from the car at run time: supported PIDs, MIDs, TIDs, info types.
 import { hex2, hex3 } from '../common/util.js';
+import { profileFor } from '../makes/index.js';
 
 const S = b => (b > 127 ? b - 256 : b);
 const S16 = (a, b) => { const v = (a << 8) | b; return v > 32767 ? v - 65536 : v; };
@@ -127,12 +128,10 @@ export const VOLT_RANGES = { off: { ok: [12.4, 12.9], warn: [12.0, 13.1] }, runn
 // module: a computer's own reading of its supply ('7E8' engine computer, others read a little lower
 // through their wiring) — a battery reading when left out.
 export function chargeRange(v = {}, module = null) {
-  const rvc = v?.group === 'GM' && (+v?.year || 0) >= 2007;
+  const c = profileFor(v).charging(+v?.year || 0);
   const d = !module ? 0 : module === '7E8' ? 0.2 : 0.4;
   const lo = (a, b) => [Math.round((a - d) * 10) / 10, b];
-  return rvc
-    ? { ok: lo(12.6, 14.8), warn: lo(12.4, 15.2), rvc: true, note: 'جنرال موتورز (نظام RVC): 12.6–13.1V بدون أحمال والبطارية مشحونة طبيعي، وتحت حِمل (أنوار/مكيف/مروحة) يرتفع إلى ~13.9–14.5V' }
-    : { ok: lo(13.5, 14.8), warn: lo(13.0, 15.2), rvc: false, note: '' };
+  return { ok: lo(...c.ok), warn: lo(...c.warn), rvc: c.strategy === 'regulated', note: c.note };
 }
 // A self-test row: 'notrun' (cleared, not run yet), 'const' (a calibration value, not a test),
 // 'pass' or 'fail'. Rows saved before 'notRun' existed are judged from their numbers.

@@ -1,0 +1,36 @@
+// The one door to everything that depends on who made the car. Code outside makes/ asks here and never
+// names a make itself (tests/unit/no-makes-outside.test.js). A new make = one file + one line in PROFILES.
+import generic, { WMI, KNOWN_MAKES, groupOf } from './generic.js';
+import gm from './gm/index.js';
+
+const PROFILES = [gm];
+
+export { groupOf };
+export const MAKES = KNOWN_MAKES;
+export const makeFromVin = vin => { vin = String(vin || '').toUpperCase(); return WMI[vin.slice(0, 3)] || WMI[vin.slice(0, 2)] || null; };
+
+// vehicle: anything with group / make / vin (a live app.vehicle, a saved session, a report). Never null.
+export function profileFor(v = {}) {
+  v = v || {};
+  const make = v.make || makeFromVin(v.vin) || '';
+  return PROFILES.find(p => (v.group && v.group === p.group) || (make && p.match.test(make))) || generic;
+}
+
+// Manufacturer readings carry their profile's tag in saved sessions (s.gm = true for GM, kept as is).
+const enhancedOf = s => s?.gm ? gm.enhanced : null;
+export const enhancedPidInfo = s => enhancedOf(s)?.pidInfo(s.pid) || null;
+export const enhancedOrder = (s, k) => enhancedOf(s)?.order(k) ?? 0;
+export const enhancedTag = s => enhancedOf(s)?.tag || '';
+export const enhancedLabel = s => enhancedOf(s)?.label || '';
+export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
+export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
+// shortcut: identification runs the GM (GMLAN) identifiers on every car, as before the split;
+// plan 2 item 5 limits it to profiles that have it.
+export const identifyModules = (step, alive) => gm.enhanced.identify(step, alive);
+
+// Wiring diagrams: GM GMT900 is the only platform drawn so far.
+// shortcut: one platform, so its names pass straight through here; give profiles a `wiring` field when a second platform arrives.
+export * from './gm/wiring.js';
+
+// Manufacturer address ranges to scan: every profile's when the make is unknown or a full scan was asked for.
+export const makeRanges = (v, all) => all ? PROFILES.flatMap(p => p.addressRanges) : profileFor(v).addressRanges;

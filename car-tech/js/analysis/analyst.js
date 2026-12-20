@@ -6,7 +6,7 @@
 // readings until it reaches the cause.
 import { describeDtc } from './dtcdb.js';
 import { correlate, circuitFor, getCircuit } from './diag.js';
-import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/gm/wiring.js';
+import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/index.js';
 import { chargeRange } from '../protocol/obd.js';
 import { settings } from '../common/store.js';
 import { modsOf } from '../vehicle/mods.js';

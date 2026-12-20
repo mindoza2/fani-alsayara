@@ -11,7 +11,7 @@ import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '..
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
-import { readGmBatch, identify, gmPidInfo, gmOrder, resetGm, gmSupported } from '../makes/gm/enhanced.js';
+import { profileFor, identifyModules, resetEnhanced, enhancedSupported } from '../makes/index.js';
 import { computeStats, liveFindings } from '../analysis/session-findings.js';
 
 let rec = null, tok = null, timers = [], offs = [], wake = null, dirty = false, pauseTimer = null, beat = 0;
@@ -56,10 +56,11 @@ function start(reason = 'يدويًا') {
   // every live poll also reads the rest of the car's values now and then, so nothing is missed,
   // and on GM cars the manufacturer readings (oil pressure, transmission temperature, gear…)
   app.liveExtra = () => pidsToRecord();
-  resetGm();
-  if (app.vehicle.group === 'GM') app.liveExtraRead = () => readGmBatch(3);
+  resetEnhanced();
+  const extra = profileFor(app.vehicle).enhanced;
+  if (extra) app.liveExtraRead = () => extra.readBatch(3);
   // each full scan of the session also reads who each computer is (part numbers, software, date)
-  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identify(step, alive); };
+  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(step, alive); };
   timers.push(setInterval(ensurePolling, 1500), setInterval(() => save(), 20000), setInterval(heartbeat, 1000));
   ensurePolling(); save();
   bus.emit('session', { state: 'rec' });
@@ -173,7 +174,7 @@ function snapState(r) {
     r.trims = app.trims?.() || r.trims || null;
     const a = analyze(analysisCtx(app, vehDisplacement()));
     r.analysis = { plat: a.plat?.title || null, mods: a.mods, shared: a.shared, items: a.items.map(it => ({ title: it.title, codes: it.codes, safety: !!it.safety, areas: it.areas, causes: it.causes.slice(0, 5).map(c => ({ area: c.area, t: c.t, p: c.p, why: c.why })), evidence: it.evidence, path: it.path, loc: it.loc })) };
-    r.gmCount = gmSupported();
+    r.gmCount = enhancedSupported();
     r.cyl = vehCylinders();
     r.findings = liveFindings(r, computeStats(r));
   } catch (e) { console.warn('session snapshot', e); }

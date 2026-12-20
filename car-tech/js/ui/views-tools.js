@@ -356,8 +356,8 @@ export function settingsView(c) {
 }
 const LIB_TEMPLATE = {
   name: 'مكتبتي المرجعية',
-  modules: [{ make: 'GM', req: '7E0', res: '7E8', name: 'اسم الكمبيوتر', conf: 'best' }],
-  routines: [{ make: 'GM', req: '7E0', kind: 'routine', id: '0000', name: 'اسم الخدمة', warn: 'تحذير خاص بهذا الإجراء', conf: 'best' }, { req: '7E0', kind: 'io', id: '0000', name: 'اسم الاختبار الفعّال' }, { req: '7E0', kind: 'write', id: '0000', data: '00', name: 'تهيئة', reversible: false }],
+  modules: [{ make: 'GM', req: '7E0', res: '7E8', name: 'اسم الكمبيوتر', conf: 'best' }], // make-ok: example the user copies
+  routines: [{ make: 'GM', req: '7E0', kind: 'routine', id: '0000', name: 'اسم الخدمة', warn: 'تحذير خاص بهذا الإجراء', conf: 'best' }, { req: '7E0', kind: 'io', id: '0000', name: 'اسم الاختبار الفعّال' }, { req: '7E0', kind: 'write', id: '0000', data: '00', name: 'تهيئة', reversible: false }], // make-ok: example the user copies
   codes: { P1234: 'شرح الكود الخاص بالمصنّع' },
   circuits: { my_circuit: { title: 'عنوان المخطط', comps: [{ id: 'ecm', label: 'الكمبيوتر', x: 40, y: 70, w: 150, h: 200, kind: 'ecm' }, { id: 'c', label: 'القطعة', x: 590, y: 110, w: 170, h: 120, kind: 'part' }], wires: [{ i: 0, role: 'ref5', label: 'مرجع 5V', expect: '5V', measure: 'فولت للأرضي', pin: 'طرف 1 / رمادي' }], notes: [] } },
 };
