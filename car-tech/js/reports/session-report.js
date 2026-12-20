@@ -1,3 +1,4 @@
+import { decodeVin } from '../vehicle/vin.js';
 // The full session report: everything recorded from the first scan until the adapter was
 // disconnected — summary, the drive, every code and when it came and went, the analysis of each
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
@@ -8,7 +9,6 @@ import { describeDtc } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
-import { decodeVin } from '../scan/core.js';
 import { gmPidInfo } from '../makes/gm/enhanced.js';
 import { computeStats, liveFindings } from '../live/session.js';
 

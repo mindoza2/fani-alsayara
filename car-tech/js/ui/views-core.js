@@ -1,6 +1,8 @@
+import { decodeVin } from '../vehicle/vin.js';
+import { vehDisplacement } from '../vehicle/vehicle.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
 import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from '../common/util.js';
-import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, decodeVin, startLive, stopLive, requireConn, vehDisplacement } from '../scan/core.js';
+import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, startLive, stopLive, requireConn } from '../scan/core.js';
 import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 import { terminalCheck } from '../protocol/uds.js';
 import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';

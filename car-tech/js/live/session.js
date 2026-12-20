@@ -1,10 +1,11 @@
+import { vehDisplacement, vehCylinders } from '../vehicle/vehicle.js';
 // Session recorder: starts by itself with the first fault scan of a connection and records
 // everything — every live value the car gives, the battery voltage, every code as it appears or
 // disappears, every scan, operation, message, guided-test result and the adapter's own log — until
 // the adapter is disconnected. Then it builds the full report. It is saved every 20 seconds, so a
 // locked phone or a closed page still leaves a report up to the last moment.
 import { bus, uid, keepAwake, toast, linreg } from '../common/util.js';
-import { app, startLive, stopLive, liveRunning, liveToken, snapshotScan, vehDisplacement, vehCylinders } from '../scan/core.js';
+import { app, startLive, stopLive, liveRunning, liveToken, snapshotScan } from '../scan/core.js';
 import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';

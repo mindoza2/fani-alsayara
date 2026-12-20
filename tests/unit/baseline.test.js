@@ -1,8 +1,8 @@
+import { decodeVin } from '../../car-tech/js/vehicle/vin.js';
 // Characterization of today's behavior (commit f4a3325) so the restructuring cannot change it silently.
 // Values that are known bugs are marked; plan 2 fixes them and updates the line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeVin } from '../../car-tech/js/scan/core.js';
 import { chargeRange, m6State } from '../../car-tech/js/protocol/obd.js';
 import { describeDtc } from '../../car-tech/js/analysis/dtcdb.js';
 import { routineBlocked, terminalCheck } from '../../car-tech/js/protocol/uds.js';
