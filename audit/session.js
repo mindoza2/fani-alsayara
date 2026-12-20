@@ -1,0 +1,64 @@
+// Session recording: starts by itself with the first fault scan, records while browsing other pages,
+// ends on disconnect with a report; a page reload mid-session still yields a report.
+const { chromium } = require('playwright-core');
+const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width: 390, height: 844 };
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || (process.platform === 'win32' ? 'C:/Program Files/Google/Chrome/Application/chrome.exe' : '/usr/bin/google-chrome'), args: ['--no-sandbox'] });
+  const ctx = await browser.newContext({ viewport: W, locale: 'ar-SA' });
+  const page = await ctx.newPage();
+  const errs = []; let where = 'boot';
+  const noise = m => /fonts\.(googleapis|gstatic)|net::ERR_|Failed to load resource|favicon/.test(m);
+  page.on('console', m => { if ((m.type() === 'error' || m.type() === 'warning') && !noise(m.text())) errs.push({ where, text: m.text().slice(0, 300) }); });
+  page.on('pageerror', e => errs.push({ where, text: 'EXC ' + (e.stack || e.message).slice(0, 500) }));
+  const ok = (c, m) => { if (!c) errs.push({ where, text: 'ASSERT ' + m }); else console.log('✓', m); };
+  await page.goto('http://localhost:8765/index.html', { waitUntil: 'load' }); await page.waitForTimeout(1000);
+  await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); await s.store.clear('sessions'); });
+  where = 'demo';
+  await page.evaluate(() => location.hash = '#/connect'); await page.waitForTimeout(700);
+  await page.click('[data-act=demo]'); await page.waitForTimeout(6500);
+  ok(await page.$eval('#recChip', e => e.classList.contains('hidden')), 'no recording before a scan');
+  where = 'scan';
+  await page.evaluate(() => location.hash = '#/scan'); await page.waitForTimeout(600);
+  await page.click('#sGo'); await page.waitForTimeout(2000);
+  ok(!(await page.$eval('#recChip', e => e.classList.contains('hidden'))), 'recording starts by itself with the scan');
+  await page.waitForTimeout(15000);
+  where = 'browse';
+  for (const r of ['dash', 'live', 'diag', 'map']) { await page.evaluate(id => location.hash = '#/' + id, r); await page.waitForTimeout(5000); }
+  await page.evaluate(() => location.hash = '#/reports'); await page.waitForTimeout(8000);
+  const mid = await page.evaluate(async () => { const m = await import('./car-tech/js/session.js'); const r = m.session.rec; return r ? { series: Object.keys(r.series).length, pts: Object.values(r.series).reduce((a, s) => a + s.pts.length, 0), volt: r.volt.length, events: r.events.length, codes: Object.keys(r.codes).length, scans: r.scans.length, log: r.logCount } : null; });
+  console.log('mid-session:', JSON.stringify(mid));
+  ok(mid && mid.series >= 10 && mid.codes > 0 && mid.scans === 1 && mid.log > 50, 'records values, codes, scan and adapter log');
+  const saved = await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); return (await s.store.all('sessions')).map(x => x.status); });
+  ok(saved.includes('open'), 'saved while recording (survives a closed page)');
+  where = 'disconnect';
+  await page.evaluate(() => location.hash = '#/connect'); await page.waitForTimeout(800);
+  await page.click('#cDisc'); await page.waitForTimeout(2500);
+  const mtxt = await page.textContent('#modal').catch(() => '');
+  ok(/تقرير الجلسة جاهز/.test(mtxt), 'report offered as soon as the adapter is disconnected');
+  ok(await page.$eval('#recChip', e => e.classList.contains('hidden')), 'recording chip gone');
+  const btn = await page.$('#modal button'); if (btn) await btn.click(); await page.waitForTimeout(1500);
+  const frame = page.frames().find(f => f !== page.mainFrame());
+  const rep = frame ? await frame.evaluate(() => document.body.innerText) : '';
+  for (const sec of ['الخلاصة', 'المشوار', 'الأعطال خلال الجلسة', 'تحليل الأعطال', 'كل القراءات الحية', 'الرسوم', 'البطارية والشحن', 'الفحوصات', 'سجل الأحداث', 'سجل القطعة', 'البيانات الخام']) ok(rep.includes(sec), 'report section: ' + sec);
+  const charts = frame ? await frame.$$eval('svg polyline', x => x.length) : 0; ok(charts >= 10, `charts drawn (${charts})`);
+  const csv = frame ? await frame.$eval('a.dl', a => a.getAttribute('href').length) : 0; ok(csv > 1000, 'raw CSV embedded');
+  await page.screenshot({ path: `shots/session-report-${process.env.VP || 'phone'}.png` });
+  if (frame) { const el = await page.$('#repViewer iframe'); await el.screenshot({ path: `shots/session-report-frame-${process.env.VP || 'phone'}.png` }); }
+  await page.click('#repViewer [data-close]').catch(() => {});
+  where = 'reports-list';
+  await page.evaluate(() => location.hash = '#/reports'); await page.waitForTimeout(1200);
+  ok((await page.$$('[data-sview]')).length === 1, 'report listed on the reports page');
+  where = 'recover';
+  await page.evaluate(() => location.hash = '#/connect'); await page.waitForTimeout(600);
+  await page.click('[data-act=demo]'); await page.waitForTimeout(6500);
+  await page.evaluate(() => location.hash = '#/scan'); await page.waitForTimeout(600);
+  await page.click('#sGo'); await page.waitForTimeout(25000);
+  await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(3000);
+  const m2 = await page.textContent('#modal').catch(() => '');
+  ok(/تقرير الجلسة السابقة جاهز/.test(m2), 'reload mid-session → report of the previous session');
+  const all = await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); return (await s.store.all('sessions')).map(x => ({ st: x.status, partial: !!x.partial, n: Object.keys(x.series).length })); });
+  console.log('sessions:', JSON.stringify(all));
+  ok(all.length === 2 && all.every(x => x.st === 'done') && all.some(x => x.partial), 'both sessions saved, the interrupted one marked');
+  console.log(errs.length ? JSON.stringify(errs, null, 1) : 'NO ERRORS');
+  await browser.close();
+})();

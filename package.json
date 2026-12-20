@@ -1,0 +1,13 @@
+{
+  "name": "fani-alsayara",
+  "private": true,
+  "description": "أدوات الاختبار فقط — التطبيق نفسه بدون build",
+  "scripts": {
+    "serve": "python -m http.server 8765 --bind 127.0.0.1",
+    "test": "node --test tests/unit/",
+    "e2e": "node tests/e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}

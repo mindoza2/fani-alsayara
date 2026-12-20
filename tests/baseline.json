@@ -1,0 +1,98 @@
+{
+ "analyst-mobile": {
+  "pass": 0,
+  "exit": 0,
+  "fails": []
+ },
+ "analyst-desktop": {
+  "pass": 0,
+  "exit": 0,
+  "fails": []
+ },
+ "recording-mobile": {
+  "pass": 6,
+  "exit": 1,
+  "fails": [
+   "trips list: partial badge + CSV export (desktop download) with real data page.waitForEvent: Timeout 8000ms exceeded while waiting for event \"download\""
+  ]
+ },
+ "recording-desktop": {
+  "pass": 6,
+  "exit": 1,
+  "fails": [
+   "trips list: partial badge + CSV export (desktop download) with real data page.waitForEvent: Timeout 8000ms exceeded while waiting for event \"download\""
+  ]
+ },
+ "scenarios-mobile": {
+  "pass": 19,
+  "exit": 1,
+  "fails": [
+   "leaving the live page stops polling"
+  ]
+ },
+ "scenarios-desktop": {
+  "pass": 19,
+  "exit": 1,
+  "fails": [
+   "leaving the live page stops polling"
+  ]
+ },
+ "services-mobile": {
+  "pass": 0,
+  "exit": 1,
+  "fails": [
+   "SERVICES FAIL"
+  ]
+ },
+ "services-desktop": {
+  "pass": 0,
+  "exit": 1,
+  "fails": [
+   "SERVICES FAIL"
+  ]
+ },
+ "session-mobile": {
+  "pass": 22,
+  "exit": 0,
+  "fails": []
+ },
+ "session-desktop": {
+  "pass": 22,
+  "exit": 0,
+  "fails": []
+ },
+ "silv-mobile": {
+  "pass": 14,
+  "exit": 0,
+  "fails": []
+ },
+ "silv-desktop": {
+  "pass": 14,
+  "exit": 0,
+  "fails": []
+ },
+ "wiring-mobile": {
+  "pass": 0,
+  "exit": 0,
+  "fails": [
+   "ASSERT rows in dlc",
+   "ASSERT rows in fuses",
+   "ASSERT rows in grounds",
+   "ASSERT rows in modules",
+   "ASSERT search filters fuses",
+   "ASSERT svg fits container",
+   "ASSERT wire detail shows"
+  ]
+ },
+ "wiring-desktop": {
+  "pass": 0,
+  "exit": 0,
+  "fails": [
+   "ASSERT rows in dlc",
+   "ASSERT rows in fuses",
+   "ASSERT rows in grounds",
+   "ASSERT rows in modules",
+   "ASSERT search filters fuses"
+  ]
+ }
+}
