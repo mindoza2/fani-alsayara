@@ -1,4 +1,4 @@
-import { m6State } from './obd.js';
+import { m6State } from '../protocol/obd.js';
 // Guided diagnosis: correlates codes + live data into ranked root causes with evidence,
 // guided steps and measurement points. Plus the circuit-diagram library (extensible).
 import { describeDtc } from './dtcdb.js';

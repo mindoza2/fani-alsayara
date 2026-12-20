@@ -3,8 +3,8 @@
 // GMC Sierra 1500 2012 (same platform as the 2010 Silverado); the data-network pin numbers, wire
 // colours and circuit numbers come from the 2010 Tahoe "Computer Data Lines" diagram of the same
 // platform. Every fact says where it came from, and every circuit links to the original page.
-import { esc } from './util.js';
-import { circuitFor } from './diag.js';
+import { esc } from '../../common/util.js';
+import { circuitFor } from '../../analysis/diag.js';
 
 const page = sys => `https://portal-diagnostov.com/en/2020/04/13/${sys}-gmc-sierra-1500-2012-system-wiring-diagrams/`;
 export const SRC = {

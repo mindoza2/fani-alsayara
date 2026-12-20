@@ -3,13 +3,13 @@
 // disappears, every scan, operation, message, guided-test result and the adapter's own log — until
 // the adapter is disconnected. Then it builds the full report. It is saved every 20 seconds, so a
 // locked phone or a closed page still leaves a report up to the last moment.
-import { bus, uid, keepAwake, toast, linreg } from './util.js';
-import { app, startLive, stopLive, liveRunning, liveToken, snapshotScan, vehDisplacement, vehCylinders } from './core.js';
-import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from './obd.js';
-import { store } from './store.js';
-import { describeDtc } from './dtcdb.js';
-import { analyze, analysisCtx, AREA } from './analyst.js';
-import { readGmBatch, identify, gmPidInfo, gmOrder, resetGm, gmSupported } from './gm-enhanced.js';
+import { bus, uid, keepAwake, toast, linreg } from '../common/util.js';
+import { app, startLive, stopLive, liveRunning, liveToken, snapshotScan, vehDisplacement, vehCylinders } from '../scan/core.js';
+import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
+import { store } from '../common/store.js';
+import { describeDtc } from '../analysis/dtcdb.js';
+import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
+import { readGmBatch, identify, gmPidInfo, gmOrder, resetGm, gmSupported } from '../makes/gm/enhanced.js';
 
 let rec = null, tok = null, timers = [], offs = [], wake = null, dirty = false, pauseTimer = null, beat = 0;
 // the adapter's log: the first lines (connection, scan) are always kept, then the latest ones

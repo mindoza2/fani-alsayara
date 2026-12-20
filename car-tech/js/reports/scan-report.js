@@ -1,7 +1,7 @@
 // Standalone HTML reports (open anywhere, no internet needed).
-import { esc, fmtDate, fmtTime, safeImg } from './util.js';
-import { describeDtc } from './dtcdb.js';
-import { combineReadiness, readinessStats, m6State, M6_LABEL } from './obd.js';
+import { esc, fmtDate, fmtTime, safeImg } from '../common/util.js';
+import { describeDtc } from '../analysis/dtcdb.js';
+import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:24px;line-height:1.6}
 .w{max-width:900px;margin:0 auto}h1{font-size:22px;margin:0}h2{font-size:17px;border-bottom:1px solid #22324d;padding-bottom:6px;margin-top:26px}

@@ -1,17 +1,17 @@
 // Phase-2 screens: services & bidirectional control (the fault analyst lives in views-analyst.js,
 // wiring diagrams in views-wiring.js),
 // AI technician, reports & history, settings.
-import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, hex3, hex4, download, shareFile, uid, safeImg } from './util.js';
-import { app, requireConn, snapshotScan, loadLibrary, exclusive } from './core.js';
-import { combineReadiness, readinessStats, chargeRange } from './obd.js';
-import { describeDtc } from './dtcdb.js';
-import { correlate } from './diag.js';
-import { SIDS, STD_DIDS, routineBlocked, nrcText } from './network.js';
-import { store, settings, saveSettings } from './store.js';
-import { aiAvailable, buildContext, askClaude, localAnswer, saveAnswer } from './ai.js';
-import { scanReportHtml } from './report.js';
-import { session } from './session.js';
-import { sessionReportHtml, openReport } from './session-report.js';
+import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, hex3, hex4, download, shareFile, uid, safeImg } from '../common/util.js';
+import { app, requireConn, snapshotScan, loadLibrary, exclusive } from '../scan/core.js';
+import { combineReadiness, readinessStats, chargeRange } from '../protocol/obd.js';
+import { describeDtc } from '../analysis/dtcdb.js';
+import { correlate } from '../analysis/diag.js';
+import { SIDS, STD_DIDS, routineBlocked, nrcText } from '../protocol/uds.js';
+import { store, settings, saveSettings } from '../common/store.js';
+import { aiAvailable, buildContext, askClaude, localAnswer, saveAnswer } from '../ai/ai.js';
+import { scanReportHtml } from '../reports/scan-report.js';
+import { session } from '../live/session.js';
+import { sessionReportHtml, openReport } from '../reports/session-report.js';
 import { clearOne } from './views-core.js';
 import { speak, canSpeak, params, go } from './nav.js';
 

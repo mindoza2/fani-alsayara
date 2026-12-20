@@ -1,14 +1,14 @@
 // Wiring diagrams: generic sheets for any car, and the car's own wiring (pins, wire colours,
 // fuses, grounds, module locations) when it is a known platform — with live readings and what
 // answered on the network laid over the drawing.
-import { $, $$, esc, bus, conf } from './util.js';
-import { app, startLive, stopLive, vehDisplacement } from './core.js';
-import { PIDS } from './obd.js';
-import { circuitFor, getCircuit, CIRCUIT_LIST, chainCheck } from './diag.js';
+import { $, $$, esc, bus, conf } from '../common/util.js';
+import { app, startLive, stopLive, vehDisplacement } from '../scan/core.js';
+import { PIDS } from '../protocol/obd.js';
+import { circuitFor, getCircuit, CIRCUIT_LIST, chainCheck } from '../analysis/diag.js';
 import { wiringSvg, ROLE } from './widgets.js';
 import { params } from './nav.js';
-import { settings, saveSettings } from './store.js';
-import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from './wiring-gm.js';
+import { settings, saveSettings } from '../common/store.js';
+import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from '../makes/gm/wiring.js';
 
 const connected = () => app.conn.ready;
 const KIND = { ecm: 'كمبيوتر', part: 'قطعة', fuse: 'فيوز', relay: 'مقاومة/ريليه', batt: 'بطارية', dlc: 'فيش الفحص' };

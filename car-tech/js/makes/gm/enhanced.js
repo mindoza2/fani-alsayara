@@ -4,8 +4,8 @@
 // refuses are dropped, so a car (or a V6) that lacks one simply never shows it. Scaling comes from
 // community sources (see the research notes): «best» = checked against captured answers or a
 // gauge by more than one source, «est» = one source / unverified — the report says which.
-import { hex2, hex3 } from './util.js';
-import { app, exclusive } from './core.js';
+import { hex2, hex3 } from '../../common/util.js';
+import { app, exclusive } from '../../scan/core.js';
 
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
 const u16 = b => (b[0] << 8) | b[1];

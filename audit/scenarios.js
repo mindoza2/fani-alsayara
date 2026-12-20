@@ -17,13 +17,13 @@ const VP = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width
   };
   const ev = fn => page.evaluate(fn);
   const go = async h => { await ev(`location.hash='#/${h}'`); await page.waitForTimeout(500); };
-  const idle = async (ms = 120000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const b = await ev(`import('/car-tech/js/core.js').then(m => !!m.app.busy)`); if (!b) return Date.now() - t0; await page.waitForTimeout(250); } throw new Error('still busy after ' + ms); };
-  const C = `const m = await import('/car-tech/js/core.js'); const app = m.app;`;
+  const idle = async (ms = 120000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { const b = await ev(`import('/car-tech/js/scan/core.js').then(m => !!m.app.busy)`); if (!b) return Date.now() - t0; await page.waitForTimeout(250); } throw new Error('still busy after ' + ms); };
+  const C = `const m = await import('/car-tech/js/scan/core.js'); const app = m.app;`;
   const toasts = () => ev(`[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent)`);
 
   await T('demo connect + discovery', async () => {
     await go('connect'); await page.click('[data-act=demo]');
-    for (let i = 0; i < 100; i++) { const ok = await ev(`import('/car-tech/js/core.js').then(m => m.app.conn.ready && !m.app.busy && m.app.pidSupport.size > 0)`); if (ok) break; await page.waitForTimeout(300); }
+    for (let i = 0; i < 100; i++) { const ok = await ev(`import('/car-tech/js/scan/core.js').then(m => m.app.conn.ready && !m.app.busy && m.app.pidSupport.size > 0)`); if (ok) break; await page.waitForTimeout(300); }
     const r = await ev(`(async () => { ${C} return { ready: app.conn.ready, ecus: [...app.ecus.keys()], vin: app.vehicle.vin, pids: app.pidSupport.size }; })()`);
     return { ok: r.ready && r.ecus.length >= 2 && !!r.vin, ...r };
   });
@@ -160,7 +160,7 @@ const VP = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width
   });
 
   await T('storage that never answers does not block the scan', async () => {
-    const r = await ev(`(async () => { ${C} const st = await import('/car-tech/js/store.js'); const orig = st.store.put; st.store.put = () => new Promise(() => {}); const t0 = Date.now(); let ok = false, err = null; try { await m.fullScan({ modules: false }); ok = true; } catch (e) { err = e.message; } st.store.put = orig; return { ok, err, ms: Date.now() - t0, busy: !!app.busy, last: !!app.lastScan }; })()`);
+    const r = await ev(`(async () => { ${C} const st = await import('/car-tech/js/common/store.js'); const orig = st.store.put; st.store.put = () => new Promise(() => {}); const t0 = Date.now(); let ok = false, err = null; try { await m.fullScan({ modules: false }); ok = true; } catch (e) { err = e.message; } st.store.put = orig; return { ok, err, ms: Date.now() - t0, busy: !!app.busy, last: !!app.lastScan }; })()`);
     const t = await toasts();
     return { ok: r.ok && !r.busy && r.last && t.some(x => /تعذّر حفظه/.test(x)), ...r };
   });

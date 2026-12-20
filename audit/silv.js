@@ -11,7 +11,7 @@ const { chromium } = require('playwright-core');
   page.on('console', m => { if (m.type() === 'error' && !/fonts|net::ERR_|Failed to load/.test(m.text())) errs.push(m.text().slice(0, 300)); });
   await page.goto('http://localhost:8765/index.html'); await page.waitForTimeout(1000);
   const res = await page.evaluate(async () => {
-    const R = await import('./car-tech/js/session-report.js');
+    const R = await import('./car-tech/js/reports/session-report.js');
     const t0 = Date.parse('2026-11-22T09:46:51Z'), T = s => t0 + s * 1000;
     const series = {};
     const add = (ecu, pid, name, unit, fn, extra = {}) => {

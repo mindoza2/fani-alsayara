@@ -1,12 +1,12 @@
 // «محلّل الأعطال»: every fault analysed as a mechanic + electrician + programmer would, on the
 // car's own wiring, with a step-by-step test that runs on the car and reads it live.
-import { $, $$, esc, bus, toast, conf } from './util.js';
-import { app, startLive, stopLive, vehDisplacement } from './core.js';
-import { PIDS } from './obd.js';
+import { $, $$, esc, bus, toast, conf } from '../common/util.js';
+import { app, startLive, stopLive, vehDisplacement } from '../scan/core.js';
+import { PIDS } from '../protocol/obd.js';
 import { params } from './nav.js';
-import { analyze, analysisCtx, AREA } from './analyst.js';
-import { srcBadge } from './wiring-gm.js';
-import { session } from './session.js';
+import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
+import { srcBadge } from '../makes/gm/wiring.js';
+import { session } from '../live/session.js';
 
 const connected = () => app.conn.ready;
 const areaBadge = a => `<span class="badge" style="border-color:${AREA[a][1]};color:${AREA[a][1]}">${AREA[a][0]}</span>`;

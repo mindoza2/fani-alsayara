@@ -1,6 +1,6 @@
 // ELM327 protocol layer: command queue, prompt handling, multi-frame assembly,
 // automatic protocol detection, capability probing, voltage, smart reconnect.
-import { sleep, hex2, hex3, bus } from './util.js';
+import { sleep, hex2, hex3, bus } from '../common/util.js';
 
 export const PROTOCOLS = {
   1: 'SAE J1850 PWM (41.6k)', 2: 'SAE J1850 VPW (10.4k)', 3: 'ISO 9141-2', 4: 'ISO 14230-4 KWP (5 baud)',

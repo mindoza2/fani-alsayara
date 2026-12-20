@@ -2,10 +2,10 @@
 // Values that are known bugs are marked; plan 2 fixes them and updates the line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeVin } from '../../car-tech/js/core.js';
-import { chargeRange, m6State } from '../../car-tech/js/obd.js';
-import { describeDtc } from '../../car-tech/js/dtcdb.js';
-import { routineBlocked, terminalCheck } from '../../car-tech/js/network.js';
+import { decodeVin } from '../../car-tech/js/scan/core.js';
+import { chargeRange, m6State } from '../../car-tech/js/protocol/obd.js';
+import { describeDtc } from '../../car-tech/js/analysis/dtcdb.js';
+import { routineBlocked, terminalCheck } from '../../car-tech/js/protocol/uds.js';
 
 test('VIN: Sierra 2012 → GM, 2012, LMG 5.3', () => {
   const v = decodeVin('1GTN29E01CZ900001');

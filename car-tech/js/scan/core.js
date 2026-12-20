@@ -1,12 +1,12 @@
 // Application state and high-level operations shared by all screens.
-import { bus, uid, hex3, toast, sleep, withTimeout } from './util.js';
-import { Connection } from './elm.js';
-import { BleTransport, DemoTransport, bleSupport } from './transport.js';
-import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS } from './obd.js';
-import { ModuleLayer, RANGES, moduleName } from './network.js';
-import { describeDtc, addLibraryCodes } from './dtcdb.js';
-import { trimAnalysis, addLibraryCircuits } from './diag.js';
-import { store, settings } from './store.js';
+import { bus, uid, hex3, toast, sleep, withTimeout } from '../common/util.js';
+import { Connection } from '../hw/elm.js';
+import { BleTransport, DemoTransport, bleSupport } from '../hw/transport.js';
+import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS } from '../protocol/obd.js';
+import { ModuleLayer, RANGES, moduleName } from '../protocol/uds.js';
+import { describeDtc, addLibraryCodes } from '../analysis/dtcdb.js';
+import { trimAnalysis, addLibraryCircuits } from '../analysis/diag.js';
+import { store, settings } from '../common/store.js';
 
 const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
 

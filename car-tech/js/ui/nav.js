@@ -1,5 +1,5 @@
 // Navigation + speech output helpers (kept separate to avoid circular imports).
-import { settings } from './store.js';
+import { settings } from '../common/store.js';
 export function go(id, params) { location.hash = '#/' + id + (params ? '?' + new URLSearchParams(params) : ''); }
 export function params() { const q = location.hash.split('?')[1] || ''; return Object.fromEntries(new URLSearchParams(q)); }
 export function canSpeak() { return 'speechSynthesis' in window; }

@@ -3,14 +3,14 @@
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
-import { esc, fmtDate } from './util.js';
-import { describeDtc } from './dtcdb.js';
-import { combineReadiness, readinessStats, m6State, M6_LABEL } from './obd.js';
-import { AREA } from './analyst.js';
-import { PIDS } from './obd.js';
-import { decodeVin } from './core.js';
-import { gmPidInfo } from './gm-enhanced.js';
-import { computeStats, liveFindings } from './session.js';
+import { esc, fmtDate } from '../common/util.js';
+import { describeDtc } from '../analysis/dtcdb.js';
+import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
+import { AREA } from '../analysis/analyst.js';
+import { PIDS } from '../protocol/obd.js';
+import { decodeVin } from '../scan/core.js';
+import { gmPidInfo } from '../makes/gm/enhanced.js';
+import { computeStats, liveFindings } from '../live/session.js';
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:20px;line-height:1.6}
 .w{max-width:980px;margin:0 auto}h1{font-size:22px;margin:0}h2{font-size:18px;border-bottom:1px solid #22324d;padding-bottom:6px;margin-top:28px}h3{font-size:15px;margin:12px 0 6px}

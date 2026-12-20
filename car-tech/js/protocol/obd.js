@@ -1,6 +1,6 @@
 // Standard OBD-II layer (SAE J1979 + best-effort J1979-2 / OBDonUDS).
 // Everything here is discovered from the car at run time: supported PIDs, MIDs, TIDs, info types.
-import { hex2, hex3 } from './util.js';
+import { hex2, hex3 } from '../common/util.js';
 
 const S = b => (b > 127 ? b - 256 : b);
 const S16 = (a, b) => { const v = (a << 8) | b; return v > 32767 ? v - 65536 : v; };

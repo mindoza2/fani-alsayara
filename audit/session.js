@@ -12,7 +12,7 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   page.on('pageerror', e => errs.push({ where, text: 'EXC ' + (e.stack || e.message).slice(0, 500) }));
   const ok = (c, m) => { if (!c) errs.push({ where, text: 'ASSERT ' + m }); else console.log('✓', m); };
   await page.goto('http://localhost:8765/index.html', { waitUntil: 'load' }); await page.waitForTimeout(1000);
-  await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); await s.store.clear('sessions'); });
+  await page.evaluate(async () => { const s = await import('./car-tech/js/common/store.js'); await s.store.clear('sessions'); });
   where = 'demo';
   await page.evaluate(() => location.hash = '#/connect'); await page.waitForTimeout(700);
   await page.click('[data-act=demo]'); await page.waitForTimeout(6500);
@@ -25,10 +25,10 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   where = 'browse';
   for (const r of ['dash', 'live', 'diag', 'map']) { await page.evaluate(id => location.hash = '#/' + id, r); await page.waitForTimeout(5000); }
   await page.evaluate(() => location.hash = '#/reports'); await page.waitForTimeout(8000);
-  const mid = await page.evaluate(async () => { const m = await import('./car-tech/js/session.js'); const r = m.session.rec; return r ? { series: Object.keys(r.series).length, pts: Object.values(r.series).reduce((a, s) => a + s.pts.length, 0), volt: r.volt.length, events: r.events.length, codes: Object.keys(r.codes).length, scans: r.scans.length, log: r.logCount } : null; });
+  const mid = await page.evaluate(async () => { const m = await import('./car-tech/js/live/session.js'); const r = m.session.rec; return r ? { series: Object.keys(r.series).length, pts: Object.values(r.series).reduce((a, s) => a + s.pts.length, 0), volt: r.volt.length, events: r.events.length, codes: Object.keys(r.codes).length, scans: r.scans.length, log: r.logCount } : null; });
   console.log('mid-session:', JSON.stringify(mid));
   ok(mid && mid.series >= 10 && mid.codes > 0 && mid.scans === 1 && mid.log > 50, 'records values, codes, scan and adapter log');
-  const saved = await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); return (await s.store.all('sessions')).map(x => x.status); });
+  const saved = await page.evaluate(async () => { const s = await import('./car-tech/js/common/store.js'); return (await s.store.all('sessions')).map(x => x.status); });
   ok(saved.includes('open'), 'saved while recording (survives a closed page)');
   where = 'disconnect';
   await page.evaluate(() => location.hash = '#/connect'); await page.waitForTimeout(800);
@@ -56,7 +56,7 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(3000);
   const m2 = await page.textContent('#modal').catch(() => '');
   ok(/تقرير الجلسة السابقة جاهز/.test(m2), 'reload mid-session → report of the previous session');
-  const all = await page.evaluate(async () => { const s = await import('./car-tech/js/store.js'); return (await s.store.all('sessions')).map(x => ({ st: x.status, partial: !!x.partial, n: Object.keys(x.series).length })); });
+  const all = await page.evaluate(async () => { const s = await import('./car-tech/js/common/store.js'); return (await s.store.all('sessions')).map(x => ({ st: x.status, partial: !!x.partial, n: Object.keys(x.series).length })); });
   console.log('sessions:', JSON.stringify(all));
   ok(all.length === 2 && all.every(x => x.st === 'done') && all.some(x => x.partial), 'both sessions saved, the interrupted one marked');
   console.log(errs.length ? JSON.stringify(errs, null, 1) : 'NO ERRORS');

@@ -1,12 +1,12 @@
 // "اسأل الفني": hybrid — Claude API (user's own key, stored locally) when online,
 // otherwise a small built-in rule model + the library of previously saved answers.
-import { store, settings } from './store.js';
-import { session } from './session.js';
-import { describeDtc } from './dtcdb.js';
-import { correlate } from './diag.js';
-import { uid } from './util.js';
-import { chargeRange } from './obd.js';
-import { analyze, analysisCtx, analysisText } from './analyst.js';
+import { store, settings } from '../common/store.js';
+import { session } from '../live/session.js';
+import { describeDtc } from '../analysis/dtcdb.js';
+import { correlate } from '../analysis/diag.js';
+import { uid } from '../common/util.js';
+import { chargeRange } from '../protocol/obd.js';
+import { analyze, analysisCtx, analysisText } from '../analysis/analyst.js';
 
 const SYSTEM = `أنت «فني السيارة»: مختص تشخيص سيارات يجمع ثلاث خبرات: ميكانيكي، وكهربائي سيارات، ومبرمج كمبيوترات سيارات. تتكلم العربية بوضوح وباختصار عملي.
 - استخدم بيانات السيارة المرفقة (الأعطال، الجاهزية، القيم الحية، تحليل المحلّل، ودائرة كل عطل من مخطط السيارة) كأدلة، واذكر الدليل اللي اعتمدت عليه.

@@ -1,12 +1,12 @@
 // Live data, trip recorder / guided tests, predictive trends, phone sensors.
-import { $, $$, esc, bus, toast, conf, fmtDate, fmtTime, uid, sleep, linreg, download, shareFile, confirmAction, safeImg, withTimeout, keepAwake } from './util.js';
-import { app, startLive, stopLive, requireConn, readVoltNow } from './core.js';
-import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange } from './obd.js';
+import { $, $$, esc, bus, toast, conf, fmtDate, fmtTime, uid, sleep, linreg, download, shareFile, confirmAction, safeImg, withTimeout, keepAwake } from '../common/util.js';
+import { app, startLive, stopLive, requireConn, readVoltNow } from '../scan/core.js';
+import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange } from '../protocol/obd.js';
 import { pidGauge, updatePidGauge, drawChart, sparkline } from './widgets.js';
-import { trimAnalysis } from './diag.js';
-import { store, settings, saveSettings } from './store.js';
+import { trimAnalysis } from '../analysis/diag.js';
+import { store, settings, saveSettings } from '../common/store.js';
 import { speak } from './nav.js';
-import { tripReportHtml } from './report.js';
+import { tripReportHtml } from '../reports/scan-report.js';
 
 const COLORS = ['#3de0ff', '#ffb547', '#a57bff', '#33e39b', '#ff5468'];
 const connected = () => app.conn.ready;

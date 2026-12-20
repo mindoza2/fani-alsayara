@@ -1,15 +1,15 @@
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
-import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from './util.js';
-import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, decodeVin, startLive, stopLive, requireConn, vehDisplacement } from './core.js';
-import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from './obd.js';
-import { terminalCheck } from './network.js';
-import { describeDtc, dtcSeverity } from './dtcdb.js';
+import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2 } from '../common/util.js';
+import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, decodeVin, startLive, stopLive, requireConn, vehDisplacement } from '../scan/core.js';
+import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
+import { terminalCheck } from '../protocol/uds.js';
+import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';
 import { netmapSvg, NODE_COLORS, pidGauge, updatePidGauge } from './widgets.js';
-import { bleSupport, BLE_REFERENCE } from './transport.js';
-import { correlate } from './diag.js';
-import { store, settings } from './store.js';
+import { bleSupport, BLE_REFERENCE } from '../hw/transport.js';
+import { correlate } from '../analysis/diag.js';
+import { store, settings } from '../common/store.js';
 import { go, speak, canSpeak } from './nav.js';
-import { PROTOCOLS } from './elm.js';
+import { PROTOCOLS } from '../hw/elm.js';
 import { moduleWiringHtml } from './views-wiring.js';
 
 const KINDS = { stored: ['مخزّن', 's-stored'], pending: ['معلّق', 's-pending'], perm: ['دائم', 's-perm'], history: ['سابق', 's-pending'] };
@@ -187,7 +187,7 @@ export function connectView(c) {
     $('#vSave', c).onclick = async () => {
       const vin = $('#vVin', c).value.trim().toUpperCase();
       const disp = parseFloat($('#vDisp', c).value) || null;
-      const { saveSettings } = await import('./store.js');
+      const { saveSettings } = await import('../common/store.js');
       saveSettings({ displacement: disp });
       // the engine size belongs to this car (saved with its VIN), not to every car
       setVehicle({ vin: vin || undefined, make: $('#vMake', c).value.trim() || undefined, model: $('#vModel', c).value.trim() || undefined, year: parseInt($('#vYear', c).value) || undefined, engine: $('#vEng', c).value.trim() || undefined, displacement: disp, mods: { swap: $('#mSwap', c).checked, tune: $('#mTune', c).checked, afmOff: $('#mAfm', c).checked, rearO2Off: $('#mO2', c).checked, absKill: $('#mAbs', c).checked, notes: $('#mNotes', c).value.trim() }, source: vin && vin === app.vehicle.vin && app.vehicle.source === 'auto' ? 'auto' : 'manual' });

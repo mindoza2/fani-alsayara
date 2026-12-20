@@ -1,6 +1,6 @@
 // Visual widgets: circular gauges, glowing charts, network map, wiring diagrams.
-import { esc, fmtNum, conf } from './util.js';
-import { PIDS, rangeStatus } from './obd.js';
+import { esc, fmtNum, conf } from '../common/util.js';
+import { PIDS, rangeStatus } from '../protocol/obd.js';
 
 /* ---------------- circular gauge ---------------- */
 const CX = 100, CY = 100, R = 78, A0 = 150, SW = 240;

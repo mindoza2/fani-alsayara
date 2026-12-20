@@ -1,6 +1,6 @@
 // Transports: real Web Bluetooth (any ELM327-style BLE adapter) and a demo adapter
 // that speaks the same ELM327 text protocol, so the demo runs through the exact same code.
-import { sleep, hex2, hex3 } from './util.js';
+import { sleep, hex2, hex3 } from '../common/util.js';
 
 // Reference adapters (known, tested values) — used to rank candidates, never as the only option.
 export const BLE_REFERENCE = [

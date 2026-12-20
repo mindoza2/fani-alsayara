@@ -17,7 +17,10 @@ const base = existsSync(basePath) ? JSON.parse(readFileSync(basePath, 'utf8')) :
 const out = {};
 let worse = 0;
 for (const n of names) for (const vp of ['mobile', 'desktop']) {
-  const r = spawnSync(process.execPath, [join(root, 'audit', n + '.js')], { cwd: root, env: { ...process.env, VP: vp === 'desktop' ? 'desktop' : '' }, encoding: 'utf8', timeout: 600000 });
+  const run = () => spawnSync(process.execPath, [join(root, 'audit', n + '.js')], { cwd: root, env: { ...process.env, VP: vp === 'desktop' ? 'desktop' : '' }, encoding: 'utf8', timeout: 600000 });
+  let r = run();
+  // the first page load sometimes stalls on the external font request; one retry, never more
+  if (r.status !== 0 && /page\.goto: Timeout/.test((r.stdout || '') + (r.stderr || ''))) r = run();
   const log = (r.stdout || '') + (r.stderr || '');
   const pass = (log.match(/✓/g) || []).length;
   // the scripts report failures in different shapes: "✗ …", JSON "ASSERT …", "<NAME> FAIL", or a crash stack

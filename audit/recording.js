@@ -13,11 +13,11 @@ const { chromium } = require('playwright-core');
     page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/fonts\.|net::ERR|Failed to load/.test(m.text())) errs.push(m.type() + ' ' + m.text().slice(0, 300)); });
     await page.goto('http://localhost:8765/index.html'); await page.waitForTimeout(1000);
     const ev = f => page.evaluate(f);
-    await ev(`(async () => { const m = await import('/car-tech/js/core.js'); await m.connectDemo(); })()`);
-    for (let i = 0; i < 60; i++) { if (await ev(`import('/car-tech/js/core.js').then(m => m.app.conn.ready && !m.app.busy)`)) break; await page.waitForTimeout(250); }
+    await ev(`(async () => { const m = await import('/car-tech/js/scan/core.js'); await m.connectDemo(); })()`);
+    for (let i = 0; i < 60; i++) { if (await ev(`import('/car-tech/js/scan/core.js').then(m => m.app.conn.ready && !m.app.busy)`)) break; await page.waitForTimeout(250); }
     return { ctx, page, ev };
   };
-  const trips = ev => ev(`import('/car-tech/js/store.js').then(s => s.store.all('trips')).then(a => a.map(t => ({ id: t.id, name: t.name, test: t.test, partial: !!t.partial, samples: t.samples?.length || 0, raw: t.raw?.rows?.length || 0, cols: t.raw?.cols?.length || 0, last: t.events?.at(-1)?.text, verdict: !!t.verdict })))`);
+  const trips = ev => ev(`import('/car-tech/js/common/store.js').then(s => s.store.all('trips')).then(a => a.map(t => ({ id: t.id, name: t.name, test: t.test, partial: !!t.partial, samples: t.samples?.length || 0, raw: t.raw?.rows?.length || 0, cols: t.raw?.cols?.length || 0, last: t.events?.at(-1)?.text, verdict: !!t.verdict })))`);
 
   const { page, ev } = await setup();
   await T('live recording: leaving the page saves it (not lost)', async () => {

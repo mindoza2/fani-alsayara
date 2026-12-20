@@ -6,9 +6,9 @@
 // readings until it reaches the cause.
 import { describeDtc } from './dtcdb.js';
 import { correlate, circuitFor, getCircuit } from './diag.js';
-import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from './wiring-gm.js';
-import { chargeRange } from './obd.js';
-import { settings } from './store.js';
+import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/gm/wiring.js';
+import { chargeRange } from '../protocol/obd.js';
+import { settings } from '../common/store.js';
 
 export const AREA = { elec: ['كهرباء', '#ffb547'], mech: ['ميكانيك', '#3de0ff'], soft: ['برمجة', '#a57bff'], mod: ['تعديل بالسيارة', '#33e39b'] };
 

@@ -1,16 +1,16 @@
 // Shell: navigation, responsive layout, status bar, router, voice control.
-import { $, $$, esc, bus, toast, h, modal, shareFile } from './util.js';
-import { app, loadLibrary, fullScan, connectDemo, requireConn } from './core.js';
-import { settings, store } from './store.js';
+import { $, $$, esc, bus, toast, h, modal, shareFile } from '../common/util.js';
+import { app, loadLibrary, fullScan, connectDemo, requireConn } from '../scan/core.js';
+import { settings, store } from '../common/store.js';
 import { go, speak } from './nav.js';
-import { chargeRange } from './obd.js';
+import { chargeRange } from '../protocol/obd.js';
 import * as V1 from './views-core.js';
 import * as V2 from './views-live.js';
 import * as V3 from './views-tools.js';
 import * as V4 from './views-wiring.js';
 import * as V5 from './views-analyst.js';
-import { initSession, session } from './session.js';
-import { sessionReportHtml, openReport } from './session-report.js';
+import { initSession, session } from '../live/session.js';
+import { sessionReportHtml, openReport } from '../reports/session-report.js';
 
 export const ROUTES = [
   { id: 'dash', ic: '◉', t: 'لوحة القيادة', g: 'الأساس', v: V1.dashboard },

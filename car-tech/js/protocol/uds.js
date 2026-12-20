@@ -1,8 +1,8 @@
 // Manufacturer layer (best effort): module discovery by physical addressing, per-module DTCs,
 // clearing, identification, service/routine/IO discovery and execution. Nothing here is
 // tied to one car: it scans and reports what actually answers, with honest error meanings.
-import { hex2, hex3, hex4, sleep } from './util.js';
-import { NRC } from './elm.js';
+import { hex2, hex3, hex4, sleep } from '../common/util.js';
+import { NRC } from '../hw/elm.js';
 import { dtcFromBytes } from './obd.js';
 
 // Address ranges probed at run time. Users can add more through the reference library.

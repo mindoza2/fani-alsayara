@@ -8,8 +8,8 @@ const { chromium } = require('playwright-core');
   page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/fonts\.|net::ERR|Failed to load/.test(m.text())) errs.push(m.type() + ' ' + m.text().slice(0, 300)); });
   await page.goto('http://localhost:8765/index.html'); await page.waitForTimeout(1200);
   const ev = f => page.evaluate(f);
-  const C = `const m = await import('/car-tech/js/core.js'); const app = m.app;`;
-  const idle = async () => { for (let i = 0; i < 600; i++) { if (!(await ev(`import('/car-tech/js/core.js').then(m => !!m.app.busy)`))) return; await page.waitForTimeout(200); } throw new Error('busy'); };
+  const C = `const m = await import('/car-tech/js/scan/core.js'); const app = m.app;`;
+  const idle = async () => { for (let i = 0; i < 600; i++) { if (!(await ev(`import('/car-tech/js/scan/core.js').then(m => !!m.app.busy)`))) return; await page.waitForTimeout(200); } throw new Error('busy'); };
   const toasts = () => ev(`[...document.querySelectorAll('#toasts .toast')].map(t => t.textContent)`);
   const modalText = () => ev(`document.getElementById('modalBackdrop').classList.contains('hidden') ? null : document.getElementById('modal').textContent`);
   const out = {};
@@ -45,7 +45,7 @@ const { chromium } = require('playwright-core');
   // 6) addressing is back to functional broadcast after module work
   out.headerAfter = await ev(`(async () => { ${C} return { header: app.conn.elm.curHeader, physical: !!app.conn.elm._physical }; })()`);
   // 7) blocked airbag-deployment routine can never be sent
-  out.blocked = await ev(`(async () => { const n = await import('/car-tech/js/network.js'); return n.routineBlocked(0xE201); })()`);
+  out.blocked = await ev(`(async () => { const n = await import('/car-tech/js/protocol/uds.js'); return n.routineBlocked(0xE201); })()`);
   out.toasts = await toasts();
   console.log(JSON.stringify(out, null, 1));
   console.log('page errors:', errs.length ? errs : 'none');

@@ -64,7 +64,7 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   const link = await page.$('a[href^="#/diag?code="]'); ok(!!link, 'codes page links to the analyst');
   if (link) { await link.click(); await page.waitForTimeout(1200); ok(/محلّل الأعطال/.test(await page.textContent('#content')), 'analyst opens from a code'); }
   where = 'ai-ctx';
-  const ctxText = await page.evaluate(async () => { const m = await import('./car-tech/js/ai.js'); const c = await import('./car-tech/js/core.js'); return m.buildContext(c.app); });
+  const ctxText = await page.evaluate(async () => { const m = await import('./car-tech/js/ai/ai.js'); const c = await import('./car-tech/js/scan/core.js'); return m.buildContext(c.app); });
   ok(/تحليل المحلّل/.test(ctxText), 'AI context carries the analysis');
   console.log('AI context sample:\n' + ctxText.split('\n').slice(0, 12).join('\n'));
   console.log(errs.length ? JSON.stringify(errs, null, 1) : 'NO ERRORS');
