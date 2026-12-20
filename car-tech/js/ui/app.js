@@ -44,6 +44,7 @@ function buildNav() {
   const openSheet = e => { e.preventDefault(); $('#moreSheet').classList.remove('hidden'); $('#sheetBackdrop').classList.remove('hidden'); };
   $('#moreBtn').onclick = openSheet; $('#menuBtn').onclick = openSheet;
   const closeSheet = () => { $('#moreSheet').classList.add('hidden'); $('#sheetBackdrop').classList.add('hidden'); };
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
   $('#sheetBackdrop').onclick = closeSheet; $('#moreSheet').addEventListener('click', e => { if (e.target.closest('a')) closeSheet(); });
   $('#sidebarFoot').innerHTML = `التخزين محلي على هذا الجهاز فقط.<br>كل معلومة تحمل مستوى ثقة: <span class="conf c-sure">موثوق</span> <span class="conf c-best">أفضل جهد</span> <span class="conf c-est">تقديري</span>`;
 }

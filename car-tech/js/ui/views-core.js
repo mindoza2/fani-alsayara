@@ -88,7 +88,7 @@ export function dashboard(c) {
       <div class="card"><h3>الاتصال</h3><div class="kpi"><div class="v" style="font-size:20px">${esc({ on: 'متصل', off: 'غير متصل', connecting: 'جارٍ الاتصال', reconnecting: 'إعادة اتصال', adapter: 'القطعة فقط', err: 'خطأ' }[app.conn.state])}</div><div class="l">${esc(app.conn.transport?.name || '—')}</div></div>
         <div class="btn-row" style="margin-top:10px">${connected() ? '<button class="btn sm" id="dDisc">قطع الاتصال</button>' : '<a class="btn sm" href="#/connect">الاتصال</a>'}</div></div>
       <div class="card"><h3>فولت البطارية ${conf('sure')}</h3><div class="kpi"><div class="v" style="color:var(--cy)">${app.conn.voltage ? app.conn.voltage.toFixed(2) : '--.--'}<small class="g-unit"> V</small></div>
-        <div class="l">${app.conn.voltage ? (app.running() ? (app.ctx().charge.rvc ? app.ctx().charge.note : 'المكينة شغالة: الطبيعي 13.5–14.8V') : 'المكينة طافية: الطبيعي 12.4–12.7V') : 'يُقرأ من القطعة مباشرة'}</div></div></div>
+        <div class="l">${app.conn.voltage ? (app.running() ? (app.ctx().charge.rvc ? app.ctx().charge.note : 'المكينة شغالة: الطبيعي بين 13.5 و 14.8 فولت') : 'المكينة طافية: الطبيعي بين 12.4 و 12.7 فولت') : 'يُقرأ من القطعة مباشرة'}</div></div></div>
 
       <div class="card"><div class="kpi"><div class="v" style="color:${rd?.mil ? 'var(--rd)' : 'var(--gr)'}">${rd ? (rd.mil ? 'مضاءة' : 'مطفأة') : '—'}</div><div class="l">لمبة فحص المكينة (MIL)</div></div></div>
       <div class="card"><div class="kpi"><div class="v" style="color:${dt.length ? 'var(--rd)' : 'var(--gr)'}">${app.lastScan || dt.length ? dt.length : '—'}</div><div class="l">أعطال في كل الكمبيوترات</div></div></div>
@@ -285,14 +285,14 @@ export function dtcListOf(e) {
 function ffFor(ecu, code) {
   const f = app.freeze.get(ecu);
   if (!f || !f.items?.length || !f.dtc || f.dtc !== code) return '';
-  return `<details class="acc" style="margin-top:6px"><summary>📸 لقطة الحظة (Freeze Frame) ${conf('sure')}</summary><div class="acc-body"><table class="tbl"><tbody>${f.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${esc(i.text)} ${esc(i.unit || '')}</td></tr>`).join('')}</tbody></table></div></details>`;
+  return `<details class="acc" style="margin-top:6px"><summary>📸 لقطة اللحظة (Freeze Frame) ${conf('sure')}</summary><div class="acc-body"><table class="tbl"><tbody>${f.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${esc(i.text)} ${esc(i.unit || '')}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 export async function clearOne(e, after) {
   const srs = (e.dtcs?.mfr || []).some(d => /^B00/.test(d.code));
   const ok = await confirmAction({
     title: e.std ? 'مسح الأعطال القياسية (Mode 04)' : `مسح أعطال ${e.name}`,
     what: e.std ? 'أمر المسح القياسي يُرسل لكل كمبيوترات الانبعاثات معًا (لا يمكن حصره بكمبيوتر واحد).' : 'سيتم إرسال أمر مسح الأعطال لهذا الكمبيوتر فقط.',
-    extra: `<ul class="small"><li>تُمسح الأكواد ولقطة الحظة ونتائج الاختبارات الذاتية.</li>${e.std ? '<li>تُصفَّر الجاهزية (Readiness) وتحتاج السيارة دورة قيادة كاملة قبل الفحص الدوري.</li><li>الأكواد الدائمة (Permanent) لا تُمسح بالأداة؛ تزول وحدها بعد نجاح الاختبار.</li>' : ''}<li>المسح لا يصلح العطل؛ إن كان حقيقيًا سيرجع الكود.</li></ul>${srs ? '<div class="danger">⚠ هذا كمبيوتر وسائد هوائية: إطفاء اللمبة يخفي التحذير فقط. إن كان العطل حقيقيًا قد لا تعمل الوسادة وقت الحادث.</div>' : ''}`,
+    extra: `<ul class="small"><li>تُمسح الأكواد ولقطة اللحظة ونتائج الاختبارات الذاتية.</li>${e.std ? '<li>تُصفَّر الجاهزية (Readiness) وتحتاج السيارة دورة قيادة كاملة قبل الفحص الدوري.</li><li>الأكواد الدائمة (Permanent) لا تُمسح بالأداة؛ تزول وحدها بعد نجاح الاختبار.</li>' : ''}<li>المسح لا يصلح العطل؛ إن كان حقيقيًا سيرجع الكود.</li></ul>${srs ? '<div class="danger">⚠ هذا كمبيوتر وسائد هوائية: إطفاء اللمبة يخفي التحذير فقط. إن كان العطل حقيقيًا قد لا تعمل الوسادة وقت الحادث.</div>' : ''}`,
     reversible: false, danger: true, typeWord: srs ? 'أفهم' : null,
   });
   if (!ok) return;
@@ -385,7 +385,7 @@ export function codesView(c) {
   let tab = 'dtc';
   const offs = [];
   const draw = () => {
-    c.innerHTML = `<div class="seg" id="cTabs" style="margin-bottom:14px;flex-wrap:wrap">${[['dtc', 'الأعطال'], ['ff', 'لقطة الحظة'], ['m6', 'الاختبارات الذاتية (Mode 6)'], ['m5', 'حساسات O2 (Mode 5)'], ['m9', 'معلومات السيارة (Mode 9)'], ['m8', 'اختبارات التحكم (Mode 8)']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${busyBox()}<div id="cBody"></div>`;
+    c.innerHTML = `<div class="seg" id="cTabs" style="margin-bottom:14px;flex-wrap:wrap">${[['dtc', 'الأعطال'], ['ff', 'لقطة اللحظة'], ['m6', 'الاختبارات الذاتية (Mode 6)'], ['m5', 'حساسات O2 (Mode 5)'], ['m9', 'معلومات السيارة (Mode 9)'], ['m8', 'اختبارات التحكم (Mode 8)']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-t="${k}">${l}</button>`).join('')}</div>${busyBox()}<div id="cBody"></div>`;
     $$('#cTabs button', c).forEach(b => b.onclick = () => { tab = b.dataset.t; draw(); });
     wireBusy(c);
     ({ dtc: tabDtc, ff: tabFf, m6: tabM6, m5: tabM5, m9: tabM9, m8: tabM8 })[tab]($('#cBody', c));
@@ -408,7 +408,7 @@ export function codesView(c) {
     const ent = [...app.freeze.entries()];
     const items = ent.filter(([, f]) => f.items?.length), none = ent.filter(([, f]) => f.none);
     const nm = ecu => esc(app.ecus.get('std:' + ecu)?.name || ecu);
-    b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">لقطة الحظة: القيم لحظة تسجيل العطل ${conf('sure')}</div>${btn('fRead', 'قراءة')}</div>
+    b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">لقطة اللحظة: القيم لحظة تسجيل العطل ${conf('sure')}</div>${btn('fRead', 'قراءة')}</div>
       ${items.map(([ecu, f]) => `<h3>${nm(ecu)} — الكود المسبّب: ${f.dtc ? `<span class="mono">${esc(f.dtc)}</span>` : '<span class="dim">غير معروف (الكمبيوتر لم يذكره)</span>'}</h3><div class="tbl-wrap"><table class="tbl"><tbody>${f.items.map(i => `<tr><td>${esc(i.name)}</td><td class="num">${esc(i.text)} ${esc(i.unit || '')}</td></tr>`).join('')}</tbody></table></div>`).join('')}
       ${none.map(([ecu]) => `<div class="small muted" style="margin:6px 0">${nm(ecu)}: لا توجد لقطة محفوظة (الكمبيوتر أفاد بعدم تسجيل لقطة)</div>`).join('')}
       ${items.length || none.length ? '' : '<div class="empty">لا توجد لقطة محفوظة (أو لم تُقرأ بعد)</div>'}</div>`;
@@ -429,7 +429,7 @@ export function codesView(c) {
     const r = m5;
     const out = !r ? (app.conn.elm?.isCan ? '<div class="hint">سيارتك على شبكة CAN: المعيار لا يدعم Mode 5 على CAN، ونتائج حساسات الأكسجين موجودة في تبويب Mode 6.</div>' : '')
       : r.notOnCan ? '<div class="hint">غير مدعوم على CAN — راجع Mode 6.</div>'
-      : r.rows.length ? `<table class="tbl"><thead><tr><th>الحساس</th><th>الاختبار</th><th>القيمة</th><th>الحدود</th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.sensor)}</td><td>${esc(x.name)}</td><td class="num">${x.value.toFixed(3)} ${x.unit}</td><td class="num dim">${x.min != null ? x.min.toFixed(3) : '—'} – ${x.max != null ? x.max.toFixed(3) : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">لا نتائج (${esc(r.error || 'الكمبيوتر لم يرد')})</div>`;
+      : r.rows.length ? `<table class="tbl"><thead><tr><th>الحساس</th><th>الاختبار</th><th>القيمة</th><th>الحدود</th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.sensor)}</td><td>${esc(x.name)}</td><td class="num">${x.value.toFixed(3)} ${x.unit}</td><td class="num dim">بين ${x.min != null ? x.min.toFixed(3) : '—'} و ${x.max != null ? x.max.toFixed(3) : '—'}</td></tr>`).join('')}</tbody></table>` : `<div class="empty">لا نتائج (${esc(r.error || 'الكمبيوتر لم يرد')})</div>`;
     b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">اختبارات حساسات الأكسجين (Mode 5)</div>${btn('m5Read', 'قراءة')}</div><div id="m5Out">${out}</div></div>`;
     act(b, '#m5Read', () => exclusive('قراءة Mode 5', () => app.obd.mode05()), res => { m5 = res; });
   };

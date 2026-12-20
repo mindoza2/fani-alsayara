@@ -10,7 +10,7 @@ export function routineBlocked(rid) {
 // Raw commands typed in the terminal: refuse what this app must never send, ask before anything
 // that changes the car, and flag adapter settings the app restores before its next request.
 const TERM_DANGER = {
-  0x04: 'مسح أعطال الانبعاثات ولقطة الحظة وتصفير الجاهزية', 0x08: 'تشغيل اختبار تحكّم في السيارة', 0x10: 'تغيير جلسة التشخيص في الكمبيوتر',
+  0x04: 'مسح أعطال الانبعاثات ولقطة اللحظة وتصفير الجاهزية', 0x08: 'تشغيل اختبار تحكّم في السيارة', 0x10: 'تغيير جلسة التشخيص في الكمبيوتر',
   0x11: 'إعادة تشغيل كمبيوتر', 0x14: 'مسح أعطال', 0x27: 'طلب وصول أمني', 0x28: 'إيقاف/تشغيل اتصال الكمبيوترات ببعضها',
   0x2e: 'كتابة بيانات في الكمبيوتر (تهيئة/ترميز)', 0x2f: 'تشغيل قطعة مباشرة', 0x31: 'تشغيل روتين في الكمبيوتر', 0x3b: 'كتابة بيانات (KWP/GMLAN)',
   0x85: 'إيقاف/تشغيل تسجيل الأعطال', 0xae: 'التحكم بجهاز (GMLAN)',

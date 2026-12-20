@@ -263,7 +263,7 @@ export async function fullScan({ modules = true, fullRange = false } = {}) {
       await readStdDtcs(step, 0.12); alive();
       step(0.38, 'قراءة الجاهزية (Readiness)…');
       app.readiness = await app.obd.readiness(); alive();
-      step(0.45, 'قراءة لقطة الحظة (Freeze Frame)…');
+      step(0.45, 'قراءة لقطة اللحظة (Freeze Frame)…');
       app.freeze = await app.obd.freezeFrame(); alive();
       step(0.52, 'قراءة نتائج الاختبارات الذاتية (Mode 6)…');
       try { app.mode06 = await app.obd.mode06(); } catch (e) { app.mode06 = { error: e.message, map: new Map() }; }
@@ -369,12 +369,12 @@ export const readStdCodes = () => exclusive('قراءة الأعطال', async (
   step(0.05, 'اكتشاف الكمبيوترات القياسية…');
   await discoverStandard(); alive();
   await readStdDtcs(step, 0.2); alive();
-  step(0.8, 'قراءة لقطة الحظة…');
+  step(0.8, 'قراءة لقطة اللحظة…');
   app.freeze = await app.obd.freezeFrame();
   finalizeStatuses();
   if (!app.lastScan) app.lastScan = { t: Date.now(), partial: true };
 });
-export const readFreeze = () => exclusive('قراءة لقطة الحظة', async () => { app.freeze = await app.obd.freezeFrame(); });
+export const readFreeze = () => exclusive('قراءة لقطة اللحظة', async () => { app.freeze = await app.obd.freezeFrame(); });
 export const readMode06 = () => exclusive('قراءة نتائج Mode 6', async () => { try { app.mode06 = await app.obd.mode06(); } catch (e) { app.mode06 = { error: e.message, map: new Map() }; } });
 export const readReadiness = () => exclusive('قراءة الجاهزية', async () => {
   app.readiness = await app.obd.readiness();

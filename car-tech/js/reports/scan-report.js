@@ -40,7 +40,7 @@ export function scanReportHtml(s, diag = []) {
     for (const r of rdList) h += `<div class="card"><b>${esc(ecuName(r.ecu))}</b> — لمبة المكينة: ${r.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}<table>${r.mons.map(m => `<tr><td>${esc(m.name)}</td><td>${!m.sup ? '<span class="dim">غير مدعوم</span>' : m.ready ? '<span class="ok">جاهز</span>' : '<span class="warn">غير جاهز</span>'}</td></tr>`).join('')}</table></div>`;
   }
   if (s.freeze?.some(f => f.items?.length)) {
-    h += '<h2>لقطة الحظة</h2>';
+    h += '<h2>لقطة اللحظة</h2>';
     for (const f of s.freeze.filter(f => f.items?.length)) h += `<div class="card"><b>${esc(ecuName(f.ecu))}</b> — الكود المسبّب: ${f.dtc ? `<span class="mono">${esc(f.dtc)}</span>` : '<span class="dim">غير معروف (الكمبيوتر لم يذكره)</span>'}<table>${f.items.map(i => `<tr><td>${esc(i.name)}</td><td class="mono">${esc(i.text)} ${esc(i.unit || '')}</td></tr>`).join('')}</table></div>`;
   }
   // the computer's own self-test results: failed tests, catalyst tests and misfire counters

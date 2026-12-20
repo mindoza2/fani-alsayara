@@ -29,8 +29,8 @@ export function gaugeEl({ name, unit, min, max, ok, warn, removable }) {
     ${zones}${ticks}
     <path class="val" d="${arc(A0, A0 + 0.01, 90)}" stroke="url(#${id})" stroke-width="10" fill="none" stroke-linecap="round" filter="url(#${id}f)"/>
     <circle class="ndl" cx="${pt(A0, 90)[0]}" cy="${pt(A0, 90)[1]}" r="5" fill="#fff" filter="url(#${id}f)"/>
-    <text x="30" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle">${fmtNum(min)}</text>
-    <text x="170" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle">${fmtNum(max)}</text>
+    <text x="30" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle" direction="ltr">${fmtNum(min)}</text>
+    <text x="170" y="160" fill="#6b7d98" font-size="10" font-family="Chakra Petch" text-anchor="middle" direction="ltr">${fmtNum(max)}</text>
   </svg>
   <div class="g-val num">--</div>
   <div class="g-name">${esc(name)} <span class="g-unit">${esc(unit || '')}</span></div>
