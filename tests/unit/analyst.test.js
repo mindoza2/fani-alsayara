@@ -24,3 +24,11 @@ test('swapped Sierra: P3401 says the system is absent, not a broken wire', () =>
   const a = analyze({ vehicle: { make: 'GMC', group: 'GM', year: 2012, mods: { swap: true, tune: true, notes: 'LS3 6.2' } }, dtcs: [d('P3401')], ecus: [] });
   assert.match(a.items[0].top.t, /مو موجود في المكينة المركّبة/);
 });
+
+test('front cats deleted (owner build): P0430 ranks the delete first, not a weak converter', () => {
+  const v = { make: 'GMC', group: 'GM', year: 2012, build: { mods: { swap: true, tune: true, afmOff: true, catOff: true }, notes: 'LS3 6.2' } };
+  const a = analyze({ vehicle: v, dtcs: [d('P0430')], ecus: [] });
+  const it = a.items.find(x => x.codes.includes('P0430'));
+  assert.ok(it, 'P0430 analysed');
+  assert.match(it.causes[0].t, /محذوفة/);
+});

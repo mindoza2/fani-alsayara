@@ -5,6 +5,7 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
+import { modsOf } from '../vehicle/mods.js';
 import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
 import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
@@ -77,7 +78,7 @@ function catEvidence(r, codes) {
     const f = ser(bank === 1 ? 0x14 : 0x18), b = ser(bank === 1 ? 0x15 : 0x19), o = ser(bank === 1 ? 0x19 : 0x15);
     const span = x => { const v = x.pts.map(p => p[1]); return maxOf(v) - minOf(v); };
     const flips = x => { let n = 0; for (let i = 1; i < x.pts.length; i++) if ((x.pts[i - 1][1] - 0.45) * (x.pts[i][1] - 0.45) < 0) n++; return n; };
-    if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك ${bank === 1 ? 2 : 1} تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين' : ''}`);
+    if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك ${bank === 1 ? 2 : 1} تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? (modsOf(r.vehicle).catOff ? ' — الخلفي يقلّد الأمامي: طبيعي لأن الدبة محذوفة' : ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين') : ''}`);
     const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => x.mid === (bank === 1 ? 0x21 : 0x22));
     for (const x of m6) out.push(m6State(x) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما اشتغل بعد (الأكواد ممسوحة قريب)` : `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)} ← ${M6_LABEL[m6State(x)][1]}`);
   }
@@ -105,10 +106,11 @@ function buildSessionReport(r) {
   h += `<h1>${title}</h1><div class="dim">«فني السيارة» — من ${fmtDate(t0)} إلى ${fmtDate(t1)} (${dur(t1 - t0)})</div>`;
   if (r.demo) h += '<div class="demo">⚠ هذا التقرير من الوضع التجريبي ببيانات نموذجية وليس من سيارة حقيقية.</div>';
   if (r.partial) h += `<div class="part">⚠ ${esc(r.endedBy)}. المعروض هو كل ما انحفظ قبلها.</div>`;
-  const mods = [m.swap && 'مكينة مركّبة (سواب)', m.tune && 'برمجة معدّلة', (m.afmOff || m.noAFM) && 'بدون AFM', m.rearO2Off && 'حساسات/دبات خلفية ملغاة', m.absKill && 'قاطع ABS'].filter(Boolean);
+  const mods = [m.swap && 'مكينة مركّبة (سواب)', m.tune && 'برمجة معدّلة', (m.afmOff || m.noAFM) && 'بدون AFM', m.catOff && 'الدبات الأمامية محذوفة', m.rearO2Off && 'حساسات/دبات خلفية ملغاة', m.absKill && 'قاطع ABS'].filter(Boolean);
   h += `<div class="card"><b>${esc([v.make, v.model, v.year].filter(Boolean).join(' ') || 'سيارة غير محددة')}</b>${v.vin ? ` — VIN <span class="mono">${esc(v.vin)}</span>` : ''}${v.engine ? ` — ${esc(v.engine)}` : ''}${v.displacement ? ` — ${esc(v.displacement)}L` : ''}
     ${vd?.valid ? `<div class="dim">رقم الهيكل: الصانع (WMI) <span class="mono">${esc(vd.wmi)}</span>${vd.make ? ` = ${esc(vd.make)}` : ''} · سنة الموديل ${vd.year || '?'} · رقم التحقق ${vd.checkOk ? 'صحيح' : 'لا يطابق'} · التسلسل <span class="mono">${esc(vd.serial)}</span>${vd.engine ? ` · المكينة حسب رقم الهيكل: ${esc(vd.engine.name)}${m.swap ? ' (الأصلية — السيارة عليها سواب)' : ''}` : ''}</div>` : ''}
     ${mods.length || m.notes ? `<div class="dim">التعديلات: ${esc(mods.join('، '))}${m.notes ? ' — ' + esc(m.notes) : ''}</div>` : ''}
+    ${Array.isArray(v.build?.parts) ? `<details><summary>مواصفات السيارة كما سجّلها صاحبها</summary><table>${v.build.parts.map(([k, x]) => `<tr><td>${esc(k)}</td><td>${esc(x)}</td></tr>`).join('')}</table></details>` : ''}
     <div class="dim">القطعة: ${esc(r.adapter?.name || '—')} ${esc(r.adapter?.version || '')} · البروتوكول: ${esc(r.adapter?.protocol || '—')}${r.analysis?.plat ? ` · المخطط: ${esc(r.analysis.plat)}` : ''} · انتهى: ${esc(r.endedBy || '')}</div></div>`;
 
   // ---------- 1. summary ----------

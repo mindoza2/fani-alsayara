@@ -2,6 +2,7 @@
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
 import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
 import { linreg, maxOf, minOf } from '../common/util.js';
+import { modsOf } from '../vehicle/mods.js';
 import { enhancedPidInfo, enhancedOrder } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
 function at(s, t, win = 15000) { // value of a series at time t (last point before t, within 15 s)
@@ -143,7 +144,7 @@ export function liveFindings(r, S = computeStats(r)) {
     const v = o2.pts.filter(([t]) => (at(rpmS, t) || 0) > 400).map(p => p[1]);
     if (v.length < 30) continue;
     const lo = minOf(v), hi = maxOf(v);
-    if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: 'هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس. ثقة: أفضل جهد.' });
+    if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: `هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس.${modsOf(r.vehicle).catOff ? ' دبات سيارتك محذوفة، فالحساس الخلفي السليم لازم يتذبذب مثل الأمامي — ثباته هنا عطل حساس أو سلك، أو إنه ملغى من البرمجة.' : ''} ثقة: أفضل جهد.` });
   }
   // failed self-tests (Mode 6) belong with the top findings, not only in the table at the end
   const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => m6State(x) === 'fail');

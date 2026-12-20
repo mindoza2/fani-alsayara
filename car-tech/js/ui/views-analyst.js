@@ -22,7 +22,7 @@ export function diagView(c) {
     res = analyze(analysisCtx(app, vehDisplacement()));
     const { items, shared, plat, mods } = res;
     const dt = app.allDtcs();
-    const ml = [mods.swap && 'مكينة مركّبة', mods.tune && 'برمجة معدّلة', (mods.afmOff || mods.noAFM) && 'بدون AFM', mods.rearO2Off && 'حساسات/دبات خلفية ملغاة', mods.absKill && 'قاطع ABS'].filter(Boolean);
+    const ml = [mods.swap && 'مكينة مركّبة', mods.tune && 'برمجة معدّلة', (mods.afmOff || mods.noAFM) && 'بدون AFM', mods.catOff && 'الدبات الأمامية محذوفة', mods.rearO2Off && 'حساسات/دبات خلفية ملغاة', mods.absKill && 'قاطع ABS'].filter(Boolean);
     c.innerHTML = `<div class="card glow"><div class="card-head"><h2>محلّل الأعطال</h2><span class="sp"></span>${connected() ? '<button class="btn" id="gLive">إضافة قراءات حية للتحليل</button>' : ''}<a class="btn" href="#/scan">فحص جديد</a></div>
       <div class="small muted">لكل عطل: يتتبّع دائرته في مخطط سيارتك، ويجمع الأدلة من القراءات الحية ولقطة اللحظة والأكواد الثانية والكمبيوترات اللي ترد، ويحلل السبب من ثلاث زوايا: ${areaBadge('elec')} ${areaBadge('mech')} ${areaBadge('soft')}. بعدها يمشيك بالفحص على السيارة خطوة خطوة لين يوصل للسبب. النسب ترجيحية ${conf('est')}.</div>
       <div class="row wrap small" style="margin-top:8px;gap:6px"><span class="badge">${dt.length} عطل</span><span class="badge">${app.samples.length} عينة حية</span>${app.mode06?.map?.size ? '<span class="badge ok">نتائج Mode 6</span>' : ''}${app.conn.voltage ? `<span class="badge">فولت ${app.conn.voltage.toFixed(1)}V</span>` : ''}${plat ? `<span class="badge ok">مخطط سيارتك: ${esc(plat.title)}</span>` : '<span class="badge">مخططات عامة</span>'}</div>

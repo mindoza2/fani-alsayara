@@ -8,6 +8,7 @@ import { describeDtc, addLibraryCodes, setDtcMake } from '../analysis/dtcdb.js';
 import { trimAnalysis, addLibraryCircuits } from '../analysis/diag.js';
 import { store, settings } from '../common/store.js';
 import { decodeVin } from '../vehicle/vin.js';
+import { loadBuild } from '../vehicle/builds.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
 import { groupOf, profileFor, makeRanges, bindApp } from '../makes/index.js';
@@ -241,8 +242,12 @@ export function setVehicle(v) {
   const d = v.vin ? decodeVin(v.vin, { can: app.conn.elm?.isCan }) : {};
   // a different car: the year typed by hand for the previous one does not carry over
   if (v.vin && app.vehicle.vin && v.vin !== app.vehicle.vin && !v.year) { delete app.vehicle.yearManual; delete app.vehicle.year; }
+  // nor does the other car's known build (and the engine it filled in)
+  if (v.vin && app.vehicle.vin && v.vin !== app.vehicle.vin && app.vehicle.build) { if (app.vehicle.engine === app.vehicle.build.engine) delete app.vehicle.engine; delete app.vehicle.build; }
   app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || (app.vehicle.yearManual && app.vehicle.year) || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
   setDtcMake(profileFor(app.vehicle).codes);
+  // a known build for this VIN (decrypted in the background) brings the real engine and modifications
+  if (app.vehicle.vin && !app.vehicle.build) { const vin = app.vehicle.vin; loadBuild(vin).then(b => { if (b && app.vehicle.vin === vin) { app.vehicle.build = b; if (!app.vehicle.engine) app.vehicle.engine = b.engine; bus.emit('data'); } }); }
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});
   bus.emit('data');
 }

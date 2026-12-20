@@ -13,7 +13,7 @@ import { modsOf } from '../vehicle/mods.js';
 
 export const AREA = { elec: ['كهرباء', '#ffb547'], mech: ['ميكانيك', '#3de0ff'], soft: ['برمجة', '#a57bff'], mod: ['تعديل بالسيارة', '#33e39b'] };
 
-const anyMod = m => m.swap || m.tune || m.afmOff || m.rearO2Off || m.absKill;
+const anyMod = m => m.swap || m.tune || m.afmOff || m.catOff || m.rearO2Off || m.absKill;
 
 /* ------------------------------ fault types ------------------------------ */
 // sensors and parts, with the live value that shows them and the wiring sheet that draws them
@@ -756,13 +756,15 @@ function mixTree(g, X) {
   ];
 }
 function catAdj(g, X) {
-  const rear = X.mods.rearO2Off;
-  const causes = pct([...g.causes.map(x => ({ area: areaOf(x.t), t: x.t, p: x.p, why: '' })), ...(rear ? [cause('soft', 'الحساس الخلفي أو الدبة ملغاة والبرمجة ما زالت تختبر الدبة', 0.6, 'اختبار الدبة يقارن الحساس الأمامي بالخلفي — لو الدبة مشالة لازم يطفأ الاختبار في البرمجة.')] : [])]);
+  const rear = X.mods.rearO2Off, off = X.mods.catOff;
+  // the converter is not there: the computer's catalyst test can only fail — the code is the delete, not a part
+  const causes = pct([...g.causes.map(x => ({ area: areaOf(x.t), t: x.t, p: off ? x.p * 0.1 : x.p, why: '' })), ...(off ? [cause('mod', 'الدبة محذوفة — الكود متوقع ومو عطل', 3, 'الكمبيوتر يقارن الحساس الأمامي بالخلفي؛ بدون دبة الخلفي يقلّد الأمامي فيرسب الاختبار دائمًا. الحل في البرمجة: إطفاء اختبار الدبة (أو تعديل الحساس الخلفي).')] : []), ...(rear ? [cause('soft', 'الحساس الخلفي أو الدبة ملغاة والبرمجة ما زالت تختبر الدبة', 0.6, 'اختبار الدبة يقارن الحساس الأمامي بالخلفي — لو الدبة مشالة لازم يطفأ الاختبار في البرمجة.')] : [])]);
   const bank = g.codes.some(c => /P043/.test(c)) ? 2 : 1;
   const f = O2PID[`${bank}-1`], r = O2PID[`${bank}-2`];
   return {
-    causes, evidence: g.evidence.concat(rear ? ['سيارتك: الحساسات الخلفية/الدبات معدّلة'] : []),
+    causes, evidence: g.evidence.concat(off ? ['سيارتك: الدبات الأمامية محذوفة'] : [], rear ? ['سيارتك: الحساسات الخلفية/الدبات معدّلة'] : []),
     tree: [
+      ...(off ? [N('y', 'ask', 'الدبة محذوفة في هالبنك؟', { opts: [['محذوفة', 'ey'], ['موجودة', rear ? 'z' : 'a']] }), end('ey', 'mod', 'الكود سببه حذف الدبة — مو عطل.', 'اطلب من المبرمج إطفاء اختبار الدبة (Catalyst monitor) وكود P0420/P0430. الحساس الخلفي يظل لازم يشتغل.')] : []),
       ...(rear ? [N('z', 'ask', 'الدبة مشالة أو الحساس الخلفي مفصول/معدّل؟', { opts: [['نعم', 'ez'], ['لا', 'a']] }), end('ez', 'soft', 'الكود سببه التعديل: البرمجة تختبر دبة مو موجودة.', 'اطلب من المبرمج إطفاء اختبار الدبة والحساسات الخلفية.')] : []),
       N('a', 'live', `المكينة حارّة على 2000 دورة: راقب الحساس الخلفي للبنك ${bank}.`, { run: true, pid: r, pid2: f, unit: 'V', expect: 'الخلفي ثابت تقريبًا (0.5–0.8V) والأمامي يتذبذب', judge: (x, y) => ({ st: 'info', say: `الخلفي ${fix1(x)}V${y != null ? ` · الأمامي ${fix1(y)}V` : ''}`, go: 'b' }) }),
       N('b', 'ask', 'هل الحساس الخلفي يتذبذب بسرعة مثل الأمامي؟', { opts: [['نعم يتذبذب', 'c'], ['ثابت', 'e2']] }),
@@ -827,7 +829,7 @@ export function analysisText(a) {
   if (!a?.items?.length) return '';
   const L = [];
   if (a.plat) L.push(`مخطط السيارة: ${a.plat.title}`);
-  const m = a.mods; const ml = [m.swap && 'مكينة مركّبة (سواب)', m.tune && 'برمجة معدّلة (تيون)', m.afmOff && 'AFM ملغى', m.rearO2Off && 'حساسات/دبات خلفية ملغاة', m.absKill && 'قاطع ABS'].filter(Boolean);
+  const m = a.mods; const ml = [m.swap && 'مكينة مركّبة (سواب)', m.tune && 'برمجة معدّلة (تيون)', m.afmOff && 'AFM ملغى', m.catOff && 'الدبات الأمامية محذوفة', m.rearO2Off && 'حساسات/دبات خلفية ملغاة', m.absKill && 'قاطع ABS'].filter(Boolean);
   if (ml.length || m.notes) L.push(`تعديلات السيارة: ${ml.join('، ')}${m.notes ? ' — ' + m.notes : ''}`);
   for (const it of a.items.slice(0, 6)) {
     L.push(`• ${it.title} [${it.codes.join(' ')}]`);
