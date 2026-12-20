@@ -115,6 +115,8 @@ function onData() {
     c.last = now;
     if (!c.kinds.includes(d.kindLabel || d.kind)) c.kinds.push(d.kindLabel || d.kind);
     if (d.module && !c.modules.includes(d.module)) c.modules.push(d.module);
+    if (d.ftb != null) c.ftb = d.ftb;
+    if (d.status != null) c.status = d.status;
   }
   for (const c of Object.values(rec.codes)) if (c.present && !present.has(c.code)) { c.present = false; c.gone.push(now); ev('code', `اختفى الكود ${c.code} من السيارة`, { code: c.code, kind: 'ok' }); }
   dirty = true;

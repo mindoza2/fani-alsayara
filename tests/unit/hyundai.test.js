@@ -34,3 +34,14 @@ test('maker codes live in the profile: C1312 front-left, C1663 is only an estima
   const c = profileFor(V).codes;
   assert.match(c.C1312.text, /الأمامي الأيسر/); assert.equal(c.C1663.conf, 'est');
 });
+
+import { describeDtc, setDtcMake, ftbText, dtcStatusText } from '../../car-tech/js/analysis/dtcdb.js';
+test('the code library uses the car maker codes and explains FTB and status', () => {
+  setDtcMake(profileFor(V).codes);
+  assert.match(describeDtc('C1613').text, /CAN/);
+  setDtcMake({});
+  assert.equal(describeDtc('C1613').conf, 'est');
+  assert.match(ftbText(0x08), /الشبكة/);
+  assert.match(dtcStatusText(0x08), /تاريخي/);
+  assert.match(dtcStatusText(0x09), /الحين/);
+});

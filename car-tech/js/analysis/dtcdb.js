@@ -49,10 +49,15 @@ const T = {
 // Codes from the person's imported reference libraries (kept apart from the SAE table so they are
 // labelled honestly and disappear when their library is deleted).
 let LIB = {};
+// The current car's maker codes (from its makes/ profile), set by setVehicle and by the report.
+let MAKE = {};
+export function setDtcMake(codes) { MAKE = codes || {}; }
+export const dtcMake = () => MAKE;
 // Generic family descriptions derived from SAE J2012 structure
 export function describeDtc(code) {
   code = String(code).toUpperCase();
   if (LIB[code]) return { text: LIB[code], conf: 'best', src: 'المكتبة المرجعية' };
+  if (MAKE[code]) return { ...MAKE[code] };
   if (T[code]) return { text: T[code], conf: code[1] === '0' || code[1] === '2' ? 'sure' : 'best', src: code[1] === '0' || code[1] === '2' ? 'مكتبة SAE العامة' : 'المكتبة المرجعية' };
   const d = code.slice(1);
   if (code[0] === 'P') {
@@ -95,3 +100,23 @@ export function dtcSeverity(code) {
 }
 // Called with the codes of all libraries currently installed (replaces the previous set).
 export function addLibraryCodes(map) { const o = {}; for (const [k, v] of Object.entries(map || {})) if (/^[PCBU][0-9A-F]{4}$/i.test(k) && v != null) o[k.toUpperCase()] = String(v); LIB = o; }
+
+// UDS fault type byte (FTB, SAE J2012 / ISO 15031-6): the high nibble is the category, some values have their own name.
+const FTB_CAT = { 0: 'معلومة عامة', 1: 'عطل كهربائي عام', 2: 'عطل في الإشارة', 3: 'عطل في إشارة التردد/PWM', 4: 'عطل داخلي في النظام', 5: 'عطل برمجة/تهيئة', 6: 'عطل منطقي (حساب/مقارنة)', 7: 'عطل ميكانيكي', 8: 'أعطال إشارة/رسالة الشبكة', 9: 'عطل في القطعة' };
+const FTB = {
+  0x00: 'بدون تفصيل', 0x01: 'عطل كهربائي عام', 0x02: 'عطل عام في الإشارة', 0x04: 'عطل داخلي', 0x05: 'عطل برمجة', 0x07: 'عطل ميكانيكي', 0x08: 'أعطال إشارة/رسالة الشبكة', 0x09: 'عطل في القطعة',
+  0x11: 'تماس مع الأرضي', 0x12: 'تماس مع موجب البطارية', 0x13: 'دائرة مفتوحة (قطع)', 0x14: 'تماس مع الأرضي أو قطع', 0x15: 'تماس مع الموجب أو قطع', 0x16: 'الفولت تحت الحد', 0x17: 'الفولت فوق الحد',
+  0x1c: 'الفولت خارج المدى', 0x1f: 'متقطّع', 0x29: 'الإشارة غير صالحة', 0x2f: 'الإشارة متذبذبة', 0x41: 'خطأ checksum عام', 0x42: 'خطأ ذاكرة عام', 0x51: 'غير مبرمج', 0x54: 'معايرة مفقودة', 0x55: 'غير مهيّأ',
+  0x62: 'عطل مقارنة الإشارات', 0x64: 'إشارة غير منطقية', 0x81: 'بيانات تسلسلية غير صالحة', 0x82: 'خطأ عدّاد الرسائل', 0x83: 'خطأ قيمة الحماية (checksum) في الرسالة', 0x86: 'إشارة غير صالحة', 0x87: 'رسالة مفقودة', 0x88: 'الناقل مطفأ (Bus Off)',
+  0x92: 'أداء القطعة', 0x96: 'عطل داخلي في القطعة',
+};
+export function ftbText(b) {
+  if (b == null) return '';
+  return FTB[b] || `${FTB_CAT[b >> 4] || 'نوع غير معروف'} (0x${b.toString(16).toUpperCase().padStart(2, '0')})`;
+}
+// UDS status byte (ISO 14229): the bits that matter to a person.
+export function dtcStatusText(st) {
+  if (st == null) return '';
+  const now = st & 0x01 ? 'فاشل الحين' : st & 0x02 ? 'فشل هالدورة' : st & 0x08 ? 'تاريخي (مو حاصل الحين)' : st & 0x04 ? 'معلّق' : 'تاريخي';
+  return [now, st & 0x08 && st & 0x01 ? 'مؤكد' : '', st & 0x80 ? 'شغّل اللمبة' : ''].filter(Boolean).join(' · ');
+}

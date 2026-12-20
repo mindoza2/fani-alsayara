@@ -6,11 +6,11 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
 import { esc, fmtDate } from '../common/util.js';
-import { describeDtc } from '../analysis/dtcdb.js';
+import { describeDtc, setDtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
-import { enhancedPidInfo } from '../makes/index.js';
+import { enhancedPidInfo, profileFor } from '../makes/index.js';
 
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:20px;line-height:1.6}
@@ -106,7 +106,13 @@ export function sessionReportHtml(r) {
     <div class="dim">القطعة: ${esc(r.adapter?.name || '—')} ${esc(r.adapter?.version || '')} · البروتوكول: ${esc(r.adapter?.protocol || '—')}${r.analysis?.plat ? ` · المخطط: ${esc(r.analysis.plat)}` : ''} · انتهى: ${esc(r.endedBy || '')}</div></div>`;
 
   // ---------- 1. summary ----------
+  setDtcMake(profileFor(v).codes);
+  // computers saved as «on address 0x…» get the name the maker profile knows now
+  const nameOf0x = n => { const m = /^كمبيوتر على العنوان 0x([0-9A-F]+)$/i.exec(n || ''); return (m && profileFor(v).moduleName(parseInt(m[1], 16))?.name) || n; };
   const codes = Object.values(r.codes || {});
+  // fault type and status: saved with the code since plan 2; older sessions take them from the scans' maker entries
+  const mfrOf = code => { for (const sc of [...(r.scans || [])].reverse()) for (const e of sc.ecus || []) { const d = (e.dtcs?.mfr || []).find(x => x.code === code); if (d) return d; } return {}; };
+  for (const c of codes) { const d = mfrOf(c.code); c.ftb ??= d.ftb; c.status ??= d.status; const dd = describeDtc(c.code); if (dd.conf !== 'est') c.text = dd.text; }
   const ecuNames = Object.fromEntries(((r.final?.ecus || (r.scans || []).at(-1)?.ecus) || []).filter(e => /^std:/.test(e.key || '')).map(e => [e.key.slice(4), e.name]));
   const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
@@ -159,7 +165,7 @@ export function sessionReportHtml(r) {
 
   // ---------- 3. codes ----------
   h += '<h2>الأعطال خلال الجلسة</h2>';
-  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="card ok">ما ظهر أي كود عطل خلال الجلسة.</div>';
+  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : '<div class="card ok">ما ظهر أي كود عطل خلال الجلسة.</div>';
 
   // ---------- 4. analysis ----------
   if (r.analysis?.items?.length) {
@@ -242,7 +248,7 @@ export function sessionReportHtml(r) {
   const lastScan = scans[scans.length - 1] || r.final;
   for (const s of scans) h += `<div class="card"><b>فحص ${rel(s.t, t0)}</b> — ${s.dtcs.length} عطل${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
   if (lastScan) {
-    h += `<h3>الكمبيوترات (آخر حالة)</h3><div class="card"><table><tr><th>الكمبيوتر</th><th>العنوان</th><th>الحالة</th><th>الأكواد</th></tr>${(lastScan.ecus || []).map(e => { const cs = [...['stored', 'pending', 'perm'].flatMap(k => (e.dtcs?.[k] || [])), ...(e.dtcs?.mfr || []).map(d => d.code)]; return `<tr><td>${esc(e.name)}</td><td class="mono">${esc(e.addr || '')}</td><td>${esc({ ok: 'سليم', fault: 'فيه عطل', noresp: 'لا يرد', unreach: 'خارج الوصول', partial: 'قراءة محدودة' }[e.status] || e.status || '')}</td><td class="mono">${esc([...new Set(cs)].join(' '))}</td></tr>`; }).join('')}</table></div>`;
+    h += `<h3>الكمبيوترات (آخر حالة)</h3><div class="card"><table><tr><th>الكمبيوتر</th><th>العنوان</th><th>الحالة</th><th>الأكواد</th></tr>${(lastScan.ecus || []).map(e => { const cs = [...['stored', 'pending', 'perm'].flatMap(k => (e.dtcs?.[k] || [])), ...(e.dtcs?.mfr || []).map(d => d.code)]; return `<tr><td>${esc(nameOf0x(e.name))}</td><td class="mono">${esc(e.addr || '')}</td><td>${esc({ ok: 'سليم', fault: 'فيه عطل', noresp: 'لا يرد', unreach: 'خارج الوصول', partial: 'قراءة محدودة' }[e.status] || e.status || '')}</td><td class="mono">${esc([...new Set(cs)].join(' '))}</td></tr>`; }).join('')}</table></div>`;
     const rd = (lastScan.readiness || []).filter(x => x && Array.isArray(x.mons));
     if (rd.length) {
       const a = combineReadiness(rd.map(x => [x.ecu, x])), st = readinessStats(a);

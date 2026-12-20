@@ -4,7 +4,7 @@ import { Connection } from '../hw/elm.js';
 import { BleTransport, DemoTransport, bleSupport } from '../hw/transport.js';
 import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS } from '../protocol/obd.js';
 import { ModuleLayer, RANGES, moduleName } from '../protocol/uds.js';
-import { describeDtc, addLibraryCodes } from '../analysis/dtcdb.js';
+import { describeDtc, addLibraryCodes, setDtcMake } from '../analysis/dtcdb.js';
 import { trimAnalysis, addLibraryCircuits } from '../analysis/diag.js';
 import { store, settings } from '../common/store.js';
 import { decodeVin } from '../vehicle/vin.js';
@@ -24,7 +24,7 @@ export const app = {
     const out = [];
     for (const e of this.ecus.values()) {
       for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => out.push({ code, kind: k, kindLabel: KIND[k], module: e.name, key: e.key }));
-      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: d.kind, kindLabel: KIND[d.kind] || d.kind, module: e.name, key: e.key, mfr: true }));
+      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: d.kind, kindLabel: KIND[d.kind] || d.kind, module: e.name, key: e.key, mfr: true, ftb: d.ftb, status: d.status }));
     }
     return out;
   },
@@ -159,7 +159,7 @@ function resetScanState() {
   app.ecus = new Map(); app.readiness = new Map(); app.freeze = new Map(); app.mode06 = null; app.mode09 = null; app.readyExtra = null;
   app.lastScan = null; app.live = new Map(); app.hist = new Map(); app.samples = []; app.pidSupport = new Map(); app.modulesScanned = false; app.scanNote = null; app.idents = null;
 }
-function resetVehicleState() { app.vehicle = {}; resetScanState(); }
+function resetVehicleState() { app.vehicle = {}; setDtcMake({}); resetScanState(); }
 async function afterConnect(ok, progress) {
   app.obd = new Obd(app.conn.elm); app.mods = new ModuleLayer(app.conn.elm);
   if (ok) {
@@ -239,6 +239,7 @@ async function adoptVin(vin) {
 export function setVehicle(v) {
   const d = v.vin ? decodeVin(v.vin, { can: app.conn.elm?.isCan }) : {};
   app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || (app.vehicle.yearManual && app.vehicle.year) || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
+  setDtcMake(profileFor(app.vehicle).codes);
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});
   bus.emit('data');
 }
@@ -354,7 +355,7 @@ export function snapshotScan() {
   const m6 = app.mode06?.map ? [...app.mode06.map.entries()].map(([ecu, rows]) => ({ ecu, rows })) : [];
   return {
     id: uid(), t: Date.now(), demo: app.demo, vehicle: { ...app.vehicle, vinInfo: undefined }, protocol: app.conn.elm?.info.protocolName, voltage: app.conn.voltage,
-    ecus, readiness: rd, freeze: ff, mode06: m6, dtcs: app.allDtcs().map(d => ({ code: d.code, kind: d.kind, module: d.module, text: describeDtc(d.code).text })), live: app.liveValues(),
+    ecus, readiness: rd, freeze: ff, mode06: m6, dtcs: app.allDtcs().map(d => ({ code: d.code, kind: d.kind, module: d.module, text: describeDtc(d.code).text, ftb: d.ftb, status: d.status })), live: app.liveValues(),
   };
 }
 
