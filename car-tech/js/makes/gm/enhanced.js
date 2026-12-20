@@ -5,6 +5,7 @@
 // community sources (see the research notes): «best» = checked against captured answers or a
 // gauge by more than one source, «est» = one source / unverified — the report says which.
 import { hex2, hex3 } from '../../common/util.js';
+import { STD_DIDS, ascii } from '../../protocol/uds.js';
 import { app, exclusive } from '../../scan/core.js';
 
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
@@ -94,7 +95,12 @@ export async function readIdentities() {
   return exclusive('قراءة هوية الكمبيوترات', identify);
 }
 // The same, as a step inside an operation that already owns the adapter (the full scan).
-export async function identify(step = () => {}, alive = () => {}) {
+// A VIN field that is not a valid 17-character VIN (padding, zeros) means the computer was never given one.
+const vinOrBlank = v => /^[A-HJ-NPR-Z0-9]{17}$/.test(String(v).trim()) ? String(v).trim() : 'غير مبرمج (القيمة ليست رقم هيكل صالح)';
+const STD_ID = [0xf190, 0xf187, 0xf18c, 0xf189, 0xf18b];
+// gmlan: run the GM $1A identifiers (GM cars only); standard UDS identifiers fill in whatever they leave empty.
+// shortcut: the standard part lives here with the GM part it falls back from; move it to protocol/ when a second maker adds its own.
+export async function identify(step = () => {}, alive = () => {}, { gmlan = true } = {}) {
   {
     const elm = app.conn.elm, out = [];
     if (!elm?.isCan || elm.is29) return null;
@@ -104,13 +110,21 @@ export async function identify(step = () => {}, alive = () => {}) {
       for (const t of targets) {
         const fields = [];
         await elm.physical(t.req, t.res);
-        for (const did of Object.keys(IDS).map(Number)) {
+        for (const did of gmlan ? Object.keys(IDS).map(Number) : []) {
           alive(); step(++k / (targets.length * 16), `${t.m}: ${IDS[did]}`);
           const r = await elm.request('1A' + hex2(did), 800);
           const m = r.msgs.find(x => parseInt(x.ecu, 16) === t.res);
           if (m && !m.neg && m.bytes[0] === 0x5a && m.bytes[1] === did) { const v = decodeId(did, m.bytes.slice(2)); if (v) fields.push([IDS[did], v]); }
           if (m?.neg && m.nrc === 0x11) break; // this computer does not speak GMLAN identification
         }
+        if (!fields.length) for (const did of STD_ID) {
+          alive();
+          const r = await elm.request('22' + hex4(did), 800);
+          const m = r.msgs.find(x => parseInt(x.ecu, 16) === t.res);
+          if (m && !m.neg && m.bytes[0] === 0x62) { const b = m.bytes.slice(3); const v = b.every(x => x === 0xff) || b.every(x => !x) ? '' : ascii(b) || b.map(hex2).join(' '); if (v) fields.push([STD_DIDS[did], did === 0xf190 ? vinOrBlank(v) : v]); }
+          if (m?.neg && m.nrc === 0x11) break;
+        }
+        for (const f of fields) if (f[0] === IDS[0x90]) f[1] = vinOrBlank(f[1]);
         out.push({ ecu: hex3(t.res), name: t.m, fields });
       }
     } finally { try { await elm.clearPhysical(); await elm.functional(); } catch {} }
@@ -119,7 +133,7 @@ export async function identify(step = () => {}, alive = () => {}) {
       if (!e.ident || e.std) continue;
       // a GM part number read as 4 raw bytes ("01 5A FD 13") is shown as the number it is
       const pn = (x, v) => /^1AC[0-9A-C]$|^1ACB$|^1ACC$/i.test(x) && /^([0-9A-F]{2} ){3}[0-9A-F]{2}$/i.test(String(v)) ? String(parseInt(String(v).replace(/ /g, ''), 16)) : String(v);
-      const fields = Object.entries(e.ident).filter(([x, v]) => x !== 'noUds' && !/^(FF ?)+$|^(00 ?)+$/i.test(String(v))).map(([x, v]) => [/^1A/.test(x) ? IDS[parseInt(x.slice(2), 16)] || x : { 61840: 'VIN', 61847: 'اسم النظام', 61836: 'الرقم التسلسلي', 61845: 'إصدار البرنامج', 61831: 'رقم القطعة', 61834: 'المورّد' }[x] || x, pn(x, v)]);
+      const fields = Object.entries(e.ident).filter(([x, v]) => x !== 'noUds' && !/^(FF ?)+$|^(00 ?)+$/i.test(String(v))).map(([x, v]) => [/^1A/.test(x) ? IDS[parseInt(x.slice(2), 16)] || x : { 61840: 'VIN', 61847: 'اسم النظام', 61836: 'الرقم التسلسلي', 61845: 'إصدار البرنامج', 61831: 'رقم القطعة', 61834: 'المورّد' }[x] || x, x === '61840' || x === '1A90' ? vinOrBlank(v) : pn(x, v)]);
       if (fields.length) out.push({ ecu: e.addr || e.key, name: e.name, fields });
     }
     app.idents = out;

@@ -5,6 +5,7 @@ import { hex2, hex3, hex4, sleep } from '../common/util.js';
 import { NRC } from '../hw/elm.js';
 import { routineBlocked } from './safety.js';
 import { dtcFromBytes } from './obd.js';
+import { profileFor } from '../makes/index.js';
 
 // Address ranges probed at run time. Users can add more through the reference library.
 export const RANGES = [
@@ -64,9 +65,21 @@ export class ModuleLayer {
   }
   async _to(mod) { await this.elm.physical(mod.req, mod.res); }
   async _req(mod, hex, timeout = 3000) {
-    const r = await this.elm.request(hex, timeout);
-    const m = r.msgs.find(x => parseInt(x.ecu, 16) === mod.res) || null;
+    const pick = r => r.msgs.find(x => parseInt(x.ecu, 16) === mod.res) || null;
+    let r = await this.elm.request(hex, timeout), m = pick(r);
+    // "78 = still working": the final answer comes after a short-listening adapter has stopped, so listen
+    // longer and ask again (up to 3 times); the adapter's normal timing comes back whatever happens.
+    if (m?.neg && m.nrc === 0x78) {
+      try {
+        await this.elm.at('AT0'); await this.elm.at('STFF');
+        for (let i = 0; i < 3 && m?.neg && m.nrc === 0x78; i++) { await sleep(400); r = await this.elm.request(hex, Math.max(timeout, 5000)); m = pick(r); }
+      } finally { await this.elm.at('AT1'); await this.elm.at('ST32'); }
+    }
     return { m, r };
+  }
+  // One slow try (adapter listens ~1s) for a module that answered the scan but not this request.
+  async _slowReq(mod, hex, timeout) {
+    try { await this.elm.at('STFF'); return await this._req(mod, hex, Math.max(timeout, 5000)); } finally { await this.elm.at('ST32'); }
   }
   async identify(mod) {
     await this._to(mod);
@@ -88,6 +101,15 @@ export class ModuleLayer {
   async readDtcs(mod) {
     await this._to(mod);
     let { m } = await this._req(mod, '1902FF', 4000);
+    if (!m) ({ m } = await this._slowReq(mod, '1902FF', 4000));
+    // 7F/7E = "not in this session": open the extended session, read, then go back to the default one
+    if (m?.neg && (m.nrc === 0x7f || m.nrc === 0x7e)) {
+      const s = await this._req(mod, '1003', 2500);
+      if (s.m && !s.m.neg && s.m.bytes[0] === 0x50) {
+        try { ({ m } = await this._req(mod, '1902FF', 4000)); } finally { await this._req(mod, '1001', 2500); }
+      }
+    }
+    if (m?.neg && m.nrc === 0x78) return { proto: null, dtcs: [], error: 'الكمبيوتر قبل الطلب وما وصل الرد النهائي — أعد القراءة؛ أعطاله غير مقروءة وليس معناها أنه سليم' };
     if (m && !m.neg && m.bytes[0] === 0x59) {
       const out = []; const b = m.bytes;
       for (let i = 3; i + 3 < b.length; i += 4) {
@@ -216,15 +238,19 @@ export class ModuleLayer {
   }
   async done() { await this.elm.clearPhysical(); }
 }
-export function ascii(b) { const s = b.filter(x => x >= 0x20 && x < 0x7f).map(x => String.fromCharCode(x)).join('').trim(); return s.length >= Math.min(3, b.length) ? s : ''; }
+// The first readable run only: some computers pad the text with zeros and leftover bytes after it.
+export function ascii(b) { return String.fromCharCode(...b.map(x => x >= 0x20 && x < 0x7f ? x : 0)).split('\0').map(s => s.trim()).find(s => s.length >= Math.min(3, b.length)) || ''; }
 
 // Module naming: reference library (user-extensible) → the name the module reports about itself →
 // the usual meaning of its OBD address → address only. Returns {name, conf, src}
-export function moduleName(mod, lib, make) {
+export function moduleName(mod, lib, vehicle = {}) {
+  const make = vehicle?.group;
   const hint = (lib?.modules || []).find(x => (!x.make || x.make === make) && parseInt(x.req, 16) === mod.req);
   if (hint) return { name: hint.name, conf: hint.conf || 'best', src: 'المكتبة المرجعية' };
   const sys = mod.ident?.[0xf197] || mod.ident?.['1A97'];
   if (sys) return { name: sys, conf: 'sure', src: 'اسم النظام كما أرسله الكمبيوتر' };
+  const byMaker = profileFor(vehicle).moduleName(mod.req, mod.ident?.[0xf187]);
+  if (byMaker) return byMaker;
   if (mod.req >= 0x7e0 && mod.req <= 0x7e7) return { name: ['كمبيوتر المكينة (ECM)', 'كمبيوتر القير (TCM)'][mod.req - 0x7e0] || `كمبيوتر OBD #${mod.req - 0x7e0 + 1}`, conf: mod.req <= 0x7e1 ? 'best' : 'est', src: 'العنوان المعتاد في ISO 15765-4' };
   return { name: `كمبيوتر على العنوان 0x${hex3(mod.req)}`, conf: 'est', src: 'الاسم غير معروف — أضفه للمكتبة المرجعية' };
 }

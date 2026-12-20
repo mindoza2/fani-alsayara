@@ -132,6 +132,16 @@ export class DemoTransport {
   setEngine(state) { this.engine = state; }
   crank() { this.crankUntil = Date.now() + 1800; setTimeout(() => (this.engine = 'idle'), 1900); }
   setRpm(r) { this.rpmTarget = r; }
+  // Hyundai Elantra CN7 2022 as seen in the real reports: the body computer (IBU 7A0) answers 1902FF with
+  // "78" and its final answer (6 TPMS codes) only reaches an adapter that keeps listening; the airbag
+  // computer (7D2) needs the extended session (7F 19 7F before 1003); ABS (7D1) holds C1613 FTB 08.
+  setCar(kind) {
+    this.car = kind;
+    if (kind === 'hyundai') {
+      this.vin = 'KMHLN41E8NU268077';
+      Object.assign(this.modDtc, { 0x7a8: [['C1312', 0, 0x08], ['C1313', 0, 0x08], ['C1314', 0, 0x08], ['C1315', 0, 0x08], ['C1662', 0, 0x08], ['C1663', 0, 0x08]], 0x7d9: [['C1613', 0x08, 0x08]], 0x7da: [], 0x7ce: [] });
+    }
+  }
 
   async write(text) {
     const cmds = text.split('\r').map(c => c.trim()).filter(Boolean);
@@ -186,6 +196,7 @@ export class DemoTransport {
     if (/^E[01]$/.test(a)) { s.echo = a[1] === '1'; return 'OK'; }
     if (/^H[01]$/.test(a)) { s.headers = a[1] === '1'; return 'OK'; }
     if (/^S[01]$/.test(a)) { s.spaces = a[1] === '1'; return 'OK'; }
+    if (/^ST[0-9A-F]{2}$/.test(a)) { s.st = parseInt(a.slice(2), 16); return 'OK'; }
     if (a.startsWith('SH')) { s.header = parseInt(a.slice(2), 16); return 'OK'; }
     if (a.startsWith('SP') || a.startsWith('TP')) { const p = a.slice(2).replace('A', ''); s.proto = p === '0' ? 0 : parseInt(p, 16) === 6 ? 6 : -1; return 'OK'; }
     if (a === 'PPS' || a.startsWith('KW') || a.startsWith('MA')) return '?';
@@ -198,6 +209,7 @@ export class DemoTransport {
     if (h === 0x7df) return [0x7e8, 0x7ea];
     if (h >= 0x7e0 && h <= 0x7e7) return [0x7e8, 0x7ea].includes(h + 8) ? [h + 8] : [];
     if ([0x241, 0x243, 0x247].includes(h)) return [h + 0x400];
+    if (this.car === 'hyundai' && [0x7a0, 0x7d1, 0x7d2, 0x7c6].includes(h)) return [h + 8];
     return [];
   }
   reply(req) {
@@ -206,7 +218,7 @@ export class DemoTransport {
     const outs = [];
     for (const id of this.targets()) {
       const p = this.payload(id, req);
-      if (p) outs.push(...this.frames(id, p));
+      for (const x of p?.multi || (p ? [p] : [])) outs.push(...this.frames(id, x));
     }
     return outs.length ? outs.join('\r') : 'NO DATA';
   }
@@ -232,6 +244,14 @@ export class DemoTransport {
     // manufacturer modules speak UDS here
     const mods = this.modDtc[id];
     const neg = nrc => [0x7f, sid, nrc];
+    if (this.car === 'hyundai' && sid === 0x19) {
+      const long = this.s.st === 0xff;
+      if (id === 0x7a8 && !long) return neg(0x78);
+      if (id === 0x7a8) return { multi: [neg(0x78), [0x59, 0x02, 0xff, ...this.modDtc[id].flatMap(([code, ftb, st]) => [...dtcBytes(code), ftb, st])]] };
+      if (id === 0x7da && !this.ext?.[id]) return neg(0x7f);
+      if (id === 0x7ce && !long) return null;
+    }
+    if (this.car === 'hyundai' && sid === 0x10) (this.ext ||= {})[id] = req[1] === 3;
     switch (sid) {
       case 0x3e: return [0x7e, req[1] ?? 0];
       case 0x10: return req[1] ? [0x50, req[1], 0, 0x32, 0x01, 0xf4] : neg(0x13);
@@ -338,7 +358,7 @@ export class DemoTransport {
       const p = req[1];
       if (p === 0) return [0x49, 0, ...pidBitmap(sup, 0)];
       if (!sup.includes(p)) return null;
-      if (p === 2) return [0x49, 2, 1, ...asc(DEMO_VIN)];
+      if (p === 2) return [0x49, 2, 1, ...asc(this.vin || DEMO_VIN)];
       if (p === 4) return [0x49, 4, 1, ...asc((ecm ? '12654321' : '24250011').padEnd(16, '\0'))];
       if (p === 6) return [0x49, 6, 1, ...(ecm ? [0x1a, 0x2b, 0x3c, 0x4d] : [0x0f, 0xe1, 0x22, 0x07])];
       if (p === 8) return [0x49, 8, 20, ...[812, 1930, 640, 780, 0, 0, 600, 780, 0, 0, 120, 780, 0, 0, 230, 780, 0, 0, 0, 0].flatMap(n => [n >> 8, n & 255])];

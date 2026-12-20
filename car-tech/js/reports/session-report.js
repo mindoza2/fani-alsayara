@@ -87,7 +87,7 @@ function catEvidence(r, codes) {
 export function sessionReportHtml(r) {
   const t0 = r.t, t1 = r.tEnd || Date.now();
   const v = r.vehicle || {}, m = r.analysis?.mods || v.mods || {};
-  const vd = v.vin ? decodeVin(v.vin) : null;
+  const vd = v.vin ? decodeVin(v.vin, { can: /CAN|15765/.test(r.adapter?.protocol || '') }) : null;
   // the numbers are worked out again from the recording, so an older report gets every later fix
   let S = r.stats || {}; try { if (r.series) S = computeStats(r); } catch (e) { console.warn(e); }
   const cyl = (r.cyl ?? (!m.swap ? vd?.engine?.cyl : null)) || null;

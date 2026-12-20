@@ -2,8 +2,9 @@
 // names a make itself (tests/unit/no-makes-outside.test.js). A new make = one file + one line in PROFILES.
 import generic, { WMI, KNOWN_MAKES, groupOf } from './generic.js';
 import gm from './gm/index.js';
+import hyundai from './hyundai/index.js';
 
-const PROFILES = [gm];
+const PROFILES = [gm, hyundai];
 
 export { groupOf };
 export const MAKES = KNOWN_MAKES;
@@ -13,7 +14,7 @@ export const makeFromVin = vin => { vin = String(vin || '').toUpperCase(); retur
 export function profileFor(v = {}) {
   v = v || {};
   const make = v.make || makeFromVin(v.vin) || '';
-  return PROFILES.find(p => (v.group && v.group === p.group) || (make && p.match.test(make))) || generic;
+  return PROFILES.find(p => (v.group && v.group === p.group) || p.match.test(make || v.group || '')) || generic;
 }
 
 // Manufacturer readings carry their profile's tag in saved sessions (s.gm = true for GM, kept as is).
@@ -24,9 +25,8 @@ export const enhancedTag = s => enhancedOf(s)?.tag || '';
 export const enhancedLabel = s => enhancedOf(s)?.label || '';
 export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
 export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
-// shortcut: identification runs the GM (GMLAN) identifiers on every car, as before the split;
-// plan 2 item 5 limits it to profiles that have it.
-export const identifyModules = (step, alive) => gm.enhanced.identify(step, alive);
+// Identification: GM $1A identifiers only on GM cars; every car gets the standard UDS ones.
+export const identifyModules = (v, step, alive) => gm.enhanced.identify(step, alive, { gmlan: profileFor(v) === gm });
 
 // Wiring diagrams: GM GMT900 is the only platform drawn so far.
 // shortcut: one platform, so its names pass straight through here; give profiles a `wiring` field when a second platform arrives.

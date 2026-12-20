@@ -60,7 +60,7 @@ function start(reason = 'يدويًا') {
   const extra = profileFor(app.vehicle).enhanced;
   if (extra) app.liveExtraRead = () => extra.readBatch(3);
   // each full scan of the session also reads who each computer is (part numbers, software, date)
-  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(step, alive); };
+  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(app.vehicle, step, alive); };
   timers.push(setInterval(ensurePolling, 1500), setInterval(() => save(), 20000), setInterval(heartbeat, 1000));
   ensurePolling(); save();
   bus.emit('session', { state: 'rec' });

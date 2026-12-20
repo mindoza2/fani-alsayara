@@ -13,7 +13,7 @@ test('VIN: Sierra 2012 → GM, 2012, LMG 5.3', () => {
   assert.equal(v.group, 'GM'); assert.equal(v.year, 2012); assert.equal(v.engine.name, 'LMG 5.3L V8');
 });
 test('VIN: Silverado 2010 → 2010', () => assert.equal(decodeVin('1GCPCPEX1AZ122948').year, 2010));
-test('VIN: Elantra 2022 → 1992 (known bug, plan 2)', () => assert.equal(decodeVin('KMHLN41E8NU268077').year, 1992));
+test('VIN: Elantra 2022 on CAN → 2022', () => assert.equal(decodeVin('KMHLN41E8NU268077', { can: true }).year, 2022));
 test('VIN: invalid length → valid:false', () => assert.equal(decodeVin('123').valid, false));
 
 test('charging: GM 2012 is regulated (RVC) 12.6–14.8', () => {

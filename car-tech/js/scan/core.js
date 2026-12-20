@@ -237,8 +237,8 @@ async function adoptVin(vin) {
   setVehicle({ vin, source: 'auto' });
 }
 export function setVehicle(v) {
-  const d = v.vin ? decodeVin(v.vin) : {};
-  app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
+  const d = v.vin ? decodeVin(v.vin, { can: app.conn.elm?.isCan }) : {};
+  app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || (app.vehicle.yearManual && app.vehicle.year) || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});
   bus.emit('data');
 }
@@ -304,7 +304,7 @@ export async function scanModules({ fullRange = false, progress = () => {} } = {
     const std = [...app.ecus.values()].find(e => e.std && e.res === f.res);
     if (std) { std.ident = f.ident; std.mod = f; continue; } // same physical module as a standard responder
     const key = 'mod:' + hex3(f.req);
-    const nm = moduleName(f, app.lib, app.vehicle.group);
+    const nm = moduleName(f, app.lib, app.vehicle);
     const e = { key, std: false, name: nm.name, conf: nm.conf, nameSrc: nm.src, addr: `0x${hex3(f.req)} → 0x${hex3(f.res)}`, req: f.req, res: f.res, mod: f, ident: f.ident, dtcs: { stored: [], pending: [], perm: [], mfr: [] } };
     const d = await app.mods.readDtcs(f);
     e.proto = d.proto; e.readError = d.error || null; e.dtcs.mfr = d.dtcs;

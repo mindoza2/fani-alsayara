@@ -194,7 +194,7 @@ export function connectView(c) {
       const { saveSettings } = await import('../common/store.js');
       saveSettings({ displacement: disp });
       // the engine size belongs to this car (saved with its VIN), not to every car
-      setVehicle({ vin: vin || undefined, make: $('#vMake', c).value.trim() || undefined, model: $('#vModel', c).value.trim() || undefined, year: parseInt($('#vYear', c).value) || undefined, engine: $('#vEng', c).value.trim() || undefined, displacement: disp, mods: { swap: $('#mSwap', c).checked, tune: $('#mTune', c).checked, afmOff: $('#mAfm', c).checked, rearO2Off: $('#mO2', c).checked, absKill: $('#mAbs', c).checked, notes: $('#mNotes', c).value.trim() }, source: vin && vin === app.vehicle.vin && app.vehicle.source === 'auto' ? 'auto' : 'manual' });
+      setVehicle({ vin: vin || undefined, make: $('#vMake', c).value.trim() || undefined, model: $('#vModel', c).value.trim() || undefined, year: parseInt($('#vYear', c).value) || undefined, yearManual: !!parseInt($('#vYear', c).value), engine: $('#vEng', c).value.trim() || undefined, displacement: disp, mods: { swap: $('#mSwap', c).checked, tune: $('#mTune', c).checked, afmOff: $('#mAfm', c).checked, rearO2Off: $('#mO2', c).checked, absKill: $('#mAbs', c).checked, notes: $('#mNotes', c).value.trim() }, source: vin && vin === app.vehicle.vin && app.vehicle.source === 'auto' ? 'auto' : 'manual' });
       toast('تم حفظ بيانات السيارة', 'ok'); draw();
     };
     $('#vAuto', c)?.addEventListener('click', async () => { try { const vin = await readVinNow(); toast(vin ? 'VIN: ' + vin : 'السيارة لم ترسل رقم الهيكل عبر Mode 09', vin ? 'ok' : 'warn'); } catch (e) { toast(e.message, 'err'); } draw(); });
