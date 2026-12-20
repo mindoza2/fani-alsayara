@@ -5,7 +5,7 @@ import { computeStats, liveFindings } from '../analysis/session-findings.js';
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
-import { esc, fmtDate, noFaultText } from '../common/util.js';
+import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
 import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
@@ -59,7 +59,7 @@ function chart(pts, t0, t1, col, unit) {
   const span = Math.max(1, t1 - t0);
   const buckets = Array.from({ length: B }, () => null);
   for (const [t, v] of P) { const k = Math.min(B - 1, Math.floor((t - t0) / span * B)); const b = buckets[k] ||= { mn: v, mx: v, t }; b.mn = Math.min(b.mn, v); b.mx = Math.max(b.mx, v); }
-  const vals = P.map(p => p[1]); const mn = Math.min(...vals), mx = Math.max(...vals), sp = mx - mn || 1;
+  const vals = P.map(p => p[1]); const mn = minOf(vals), mx = maxOf(vals), sp = mx - mn || 1;
   const y = v => (H - 18 - (v - mn) / sp * (H - 30)).toFixed(1), x = k => (k / (B - 1) * W).toFixed(1);
   const line = []; buckets.forEach((b, k) => { if (!b) return; line.push(`${x(k)},${y(b.mx)}`); if (b.mn !== b.mx) line.push(`${x(k)},${y(b.mn)}`); });
   const ticks = [0, 0.25, 0.5, 0.75, 1].map(f => `<text x="${(f * W).toFixed(0)}" y="${H - 2}" fill="#5f6f88" font-size="10" text-anchor="${f === 0 ? 'start' : f === 1 ? 'end' : 'middle'}">${rel(t0 + f * span, t0)}</text>`).join('');
@@ -75,7 +75,7 @@ function catEvidence(r, codes) {
     if (!codes.some(c => (bank === 1 ? /^P042[0-4]$/ : /^P043[0-4]$/).test(c))) continue;
     const ser = pid => Object.values(r.series || {}).find(x => x.pid === pid && x.ecu === '7E8' && !x.text && x.pts.length > 5);
     const f = ser(bank === 1 ? 0x14 : 0x18), b = ser(bank === 1 ? 0x15 : 0x19), o = ser(bank === 1 ? 0x19 : 0x15);
-    const span = x => { const v = x.pts.map(p => p[1]); return Math.max(...v) - Math.min(...v); };
+    const span = x => { const v = x.pts.map(p => p[1]); return maxOf(v) - minOf(v); };
     const flips = x => { let n = 0; for (let i = 1; i < x.pts.length; i++) if ((x.pts[i - 1][1] - 0.45) * (x.pts[i][1] - 0.45) < 0) n++; return n; };
     if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك ${bank === 1 ? 2 : 1} تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين' : ''}`);
     const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => x.mid === (bank === 1 ? 0x21 : 0x22));
@@ -218,7 +218,7 @@ function buildSessionReport(r) {
     const vv = S.vFrom === 'ecm' && ecmV ? ecmV.pts : (r.volt || []);
     const vAt = t => { let b = null; for (const p of vv) { if (p[0] > t) break; b = p; } return b && t - b[0] <= Math.max(15000, step) ? b[1] : null; };
     h += `<h2>جدول زمني للقراءات الأساسية (كل ${step / 1000} ثانية)</h2><div class="card"><table><tr><th>الوقت</th>${cols.map(([, n]) => `<th>${n}</th>`).join('')}<th>${S.vFrom === 'ecm' ? 'فولت الكمبيوتر' : 'الفولت'}</th></tr>`;
-    const tFirst = Math.min(...cols.map(([x]) => x.pts[0]?.[0] || t1));
+    const tFirst = minOf(cols.map(([x]) => x.pts[0]?.[0] || t1));
     let empty = null;
     const flush = () => {
       if (!empty) return;

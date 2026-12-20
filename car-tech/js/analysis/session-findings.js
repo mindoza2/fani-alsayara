@@ -1,7 +1,7 @@
 // What a recorded session says: the numbers (computeStats) and the verdicts on them (liveFindings).
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
 import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
-import { linreg } from '../common/util.js';
+import { linreg, maxOf, minOf } from '../common/util.js';
 import { enhancedPidInfo, enhancedOrder } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
 function at(s, t, win = 15000) { // value of a series at time t (last point before t, within 15 s)
@@ -9,7 +9,7 @@ function at(s, t, win = 15000) { // value of a series at time t (last point befo
   while (lo <= hi) { const m = (lo + hi) >> 1; if (s.pts[m][0] <= t) { k = m; lo = m + 1; } else hi = m - 1; }
   return k >= 0 && t - s.pts[k][0] <= win ? s.pts[k][1] : null;
 }
-const spanOf = v => v.length ? Math.max(...v) - Math.min(...v) : 0;
+const spanOf = v => v.length ? maxOf(v) - minOf(v) : 0;
 export function computeStats(r) {
   const S = { dur: (r.tEnd || Date.now()) - r.t };
   const spd = byPid(r, 0x0d), rpm = byPid(r, 0x0c), ect = byPid(r, 0x05) || byPid(r, 0x67), rt = byPid(r, 0x1f), dclr = byPid(r, 0x31);
@@ -44,7 +44,7 @@ export function computeStats(r) {
   for (const [a, b, ran, still] of S.gaps) if (ran) { runGap += (b - a) / 1000; if (still && (at(spd, a, 30000) ?? 0) < 3 && (spd?.pts.find(p => p[0] >= b)?.[1] ?? 0) < 3) idleGap += (b - a) / 1000; }
   Object.assign(S, { dist, moving, idle: idle + idleGap, run: run + runGap, runSeen: run, idleGap, runGap, hardA, hardB, maxSpd, maxRpm, avgSpd: moving > 0 ? dist / (moving / 3600) : 0 });
   if (rt) { S.rtFirst = rt.pts[0][1]; S.rtLast = rt.pts.at(-1)[1]; }
-  if (ect) { S.maxEct = Math.max(...ect.pts.map(p => p[1])); S.hotSec = 0; for (let i = 1; i < ect.pts.length; i++) { const dt = (ect.pts[i][0] - ect.pts[i - 1][0]) / 1000; if (dt > 0 && dt <= 15 && ect.pts[i - 1][1] > 108) S.hotSec += dt; } }
+  if (ect) { S.maxEct = maxOf(ect.pts.map(p => p[1])); S.hotSec = 0; for (let i = 1; i < ect.pts.length; i++) { const dt = (ect.pts[i][0] - ect.pts[i - 1][0]) / 1000; if (dt > 0 && dt <= 15 && ect.pts[i - 1][1] > 108) S.hotSec += dt; } }
   const engineOn = t => { const x = at(rpm, t); if (x != null) return x > 400; const g = S.gaps.find(g => t >= g[0] && t <= g[1]); return g && g[2] ? true : null; };
   // battery: the adapter's reading — unless it never moved while the engine computer's did
   const ecmV = byPid(r, 0x42, '7E8') || byPid(r, 0x42);
@@ -54,14 +54,14 @@ export function computeStats(r) {
   S.vFrom = S.atrvFlat != null ? 'ecm' : 'adapter';
   const vRun = [], vOff = [];
   for (const [t, v] of vsrc) { const on = engineOn(t); if (on === true) vRun.push(v); else if (on === false) vOff.push(v); }
-  if (vRun.length) { S.vRunMin = Math.min(...vRun); S.vRunMax = Math.max(...vRun); S.vRunAvg = vRun.reduce((a, b) => a + b, 0) / vRun.length; }
-  if (vOff.length) { S.vOffMin = Math.min(...vOff); S.vOffMax = Math.max(...vOff); }
+  if (vRun.length) { S.vRunMin = minOf(vRun); S.vRunMax = maxOf(vRun); S.vRunAvg = vRun.reduce((a, b) => a + b, 0) / vRun.length; }
+  if (vOff.length) { S.vOffMin = minOf(vOff); S.vOffMax = maxOf(vOff); }
   // the engine computer's supply while running, and whether it sank over the session
   if (ecmV) {
     const P = ecmV.pts.filter(p => engineOn(p[0]) === true);
     if (P.length >= 5) {
       const v = P.map(p => p[1]);
-      S.ecmV = { min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length, ecu: ecmV.ecu };
+      S.ecmV = { min: minOf(v), max: maxOf(v), avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length, ecu: ecmV.ecu };
       const span = (P.at(-1)[0] - P[0][0]) / 60000;
       if (span >= 8) { const lr = linreg(P.map(p => (p[0] - P[0][0]) / 600000), v); if (lr) { S.ecmV.slope10 = lr.slope; S.ecmV.spanMin = span; } }
       const first = P.filter(p => p[0] - P[0][0] < 120000).map(p => p[1]), last = P.filter(p => P.at(-1)[0] - p[0] < 120000).map(p => p[1]);
@@ -80,7 +80,7 @@ export function computeStats(r) {
       n++;
       if (x < rg.warn[0] || x > rg.warn[1]) bad++; else if (x < rg.ok[0] || x > rg.ok[1]) warn++;
     }
-    return { k, pid: s.pid, ecu: s.ecu, name: s.name, unit: s.unit, gm: !!s.gm, conf: s.conf || null, n: v.length, min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length, last: v[v.length - 1], judged: n, bad, warn, range: rg || null };
+    return { k, pid: s.pid, ecu: s.ecu, name: s.name, unit: s.unit, gm: !!s.gm, conf: s.conf || null, n: v.length, min: minOf(v), max: maxOf(v), avg: v.reduce((a, b) => a + b, 0) / v.length, last: v[v.length - 1], judged: n, bad, warn, range: rg || null };
   }).filter(Boolean).sort((a, b) => (a.gm - b.gm) || (a.gm ? enhancedOrder(a, a.k) - enhancedOrder(b, b.k) || String(a.ecu).localeCompare(String(b.ecu)) : (a.pid - b.pid) || String(a.ecu).localeCompare(String(b.ecu))));
   S.codes = Object.keys(r.codes || {}).length;
   return S;
@@ -142,7 +142,7 @@ export function liveFindings(r, S = computeStats(r)) {
     const o2 = ser(pid, '7E8') || ser(pid); if (!o2 || !rpmS) continue;
     const v = o2.pts.filter(([t]) => (at(rpmS, t) || 0) > 400).map(p => p[1]);
     if (v.length < 30) continue;
-    const lo = Math.min(...v), hi = Math.max(...v);
+    const lo = minOf(v), hi = maxOf(v);
     if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: 'هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس. ثقة: أفضل جهد.' });
   }
   // failed self-tests (Mode 6) belong with the top findings, not only in the table at the end
@@ -158,31 +158,31 @@ export function liveFindings(r, S = computeStats(r)) {
     if (ir.length >= 20) {
       const avg = ir.reduce((a, b) => a + b, 0) / ir.length, sd = Math.sqrt(ir.reduce((a, b) => a + (b - avg) ** 2, 0) / ir.length);
       const sp = spk ? spk.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400).map(p => p[1]) : [];
-      const spkSpan = sp.length >= 10 ? spanOf(sp) : 0, lo = Math.min(...ir);
-      if (sd > 20 || spkSpan > 12 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(Math.max(...ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(Math.min(...sp))} و ${n1(Math.max(...sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
+      const spkSpan = sp.length >= 10 ? spanOf(sp) : 0, lo = minOf(ir);
+      if (sd > 20 || spkSpan > 12 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(maxOf(ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(minOf(sp))} و ${n1(maxOf(sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
     }
     // a load that comes back at regular intervals at idle (compressor, fan): MAF peaks
     const maf = ser(0x10), ld = ser(0x04), mp = ser(0x0b);
     if (maf) {
       const P = maf.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400);
       if (P.length >= 30) {
-        const vals = P.map(p => p[1]), base = [...vals].sort((a, b) => a - b)[Math.floor(vals.length * 0.3)], top = Math.max(...vals);
+        const vals = P.map(p => p[1]), base = [...vals].sort((a, b) => a - b)[Math.floor(vals.length * 0.3)], top = maxOf(vals);
         const thr = base + (top - base) * 0.5, starts = [];
         for (let i = 1; i < P.length; i++) if (P[i][1] >= thr && P[i - 1][1] < thr) starts.push(P[i][0]);
         const iv = starts.slice(1).map((t, i) => (t - starts[i]) / 1000).filter(x => x > 3 && x < 90);
         if (top - base >= 1.5 && iv.length >= 4) {
           const m = iv.reduce((a, b) => a + b, 0) / iv.length, cv = Math.sqrt(iv.reduce((a, b) => a + (b - m) ** 2, 0) / iv.length) / m;
           if (cv < 0.25) {
-            const rng = s => { const v = s ? s.pts.filter(([t]) => idleAt(t)).map(p => p[1]) : []; return v.length ? `بين ${n1(Math.min(...v))} و ${n1(Math.max(...v))}` : null; };
+            const rng = s => { const v = s ? s.pts.filter(([t]) => idleAt(t)).map(p => p[1]) : []; return v.length ? `بين ${n1(minOf(v))} و ${n1(maxOf(v))}` : null; };
             const parts = [`MAF ${rng(maf)} g/s`, ld && rng(ld) && `الحِمل ${rng(ld)}%`, mp && rng(mp) && `MAP ${rng(mp)} kPa`].filter(Boolean);
-            out.push({ kind: 'info', area: 'mech', t: `حِمل دوري على الخمول كل ${n1(Math.min(...iv))}–${n1(Math.max(...iv))} ثانية`, d: `${parts.join('، ')}. غالبًا كمبروسر المكيف أو المروحة — راقب إذا الرجفة تصير مع هالقفزات.` });
+            out.push({ kind: 'info', area: 'mech', t: `حِمل دوري على الخمول كل ${n1(minOf(iv))}–${n1(maxOf(iv))} ثانية`, d: `${parts.join('، ')}. غالبًا كمبروسر المكيف أو المروحة — راقب إذا الرجفة تصير مع هالقفزات.` });
           }
         }
       }
     }
   }
   // 6. misfire counters (GM) — small numbers at idle are normal, a growing one points at a cylinder
-  const mis = Object.values(r.series || {}).filter(x => x.gm && /احتراق ناقص/.test(x.name) && x.pts.length).map(x => ({ cyl: +(x.name.match(/سلندر (\d+)/) || [])[1], hist: /سجل/.test(x.name), max: Math.max(...x.pts.map(p => p[1])), first: x.pts[0][1], last: x.pts.at(-1)[1] })).filter(x => x.cyl && (!r.cyl || x.cyl <= r.cyl));
+  const mis = Object.values(r.series || {}).filter(x => x.gm && /احتراق ناقص/.test(x.name) && x.pts.length).map(x => ({ cyl: +(x.name.match(/سلندر (\d+)/) || [])[1], hist: /سجل/.test(x.name), max: maxOf(x.pts.map(p => p[1])), first: x.pts[0][1], last: x.pts.at(-1)[1] })).filter(x => x.cyl && (!r.cyl || x.cyl <= r.cyl));
   const hits = mis.filter(x => x.max > 0);
   if (hits.length) {
     const worst = hits.reduce((a, b) => (b.max > a.max ? b : a));

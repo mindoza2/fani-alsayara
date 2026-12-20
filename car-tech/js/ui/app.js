@@ -11,6 +11,8 @@ import * as V4 from './views-wiring.js';
 import * as V5 from './views-analyst.js';
 import { initSession, session } from '../live/session.js';
 import { sessionReportHtml, openReport } from '../reports/session-report.js';
+// registered before anything touches storage, so the first failure is never missed
+addEventListener('car-tech-storefail', () => toast('المتصفح ما سمح بالتخزين الدائم — الجلسات والفحوصات تنحفظ لين تسكّر الصفحة بس', 'warn'), { once: true });
 
 export const ROUTES = [
   { id: 'dash', ic: '◉', t: 'لوحة القيادة', g: 'الأساس', v: V1.dashboard },

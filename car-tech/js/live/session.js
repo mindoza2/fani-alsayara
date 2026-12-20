@@ -210,7 +210,7 @@ export async function recoverOpen() {
   for (const r of await store.all('sessions').catch(() => [])) {
     if (r.status === 'done') continue;
     r.status = 'done'; r.endedBy = 'انقطع التطبيق قبل الإنهاء (التقرير حتى آخر حفظ تلقائي)';
-    const lastT = Math.max(r.t, ...r.events.map(e => e.t), ...Object.values(r.series || {}).map(s => s.pts.at(-1)?.[0] || 0), ...(r.volt || []).map(v => v[0]));
+    const lastT = [r.events.at(-1)?.t, ...Object.values(r.series || {}).map(s => s.pts.at(-1)?.[0]), r.volt?.at(-1)?.[0]].reduce((a, x) => (x > a ? x : a), r.t); // each list is in time order: its last item is enough
     r.tEnd = lastT; r.partial = true;
     r.events.push({ t: lastT, type: 'end', text: 'انتهى التسجيل — ' + r.endedBy });
     r.stats = computeStats(r);

@@ -1,6 +1,6 @@
 // ELM327 protocol layer: command queue, prompt handling, multi-frame assembly,
 // automatic protocol detection, capability probing, voltage, smart reconnect.
-import { sleep, hex2, hex3, bus } from '../common/util.js';
+import { sleep, hex2, hex3, bus, maxOf, minOf } from '../common/util.js';
 
 export const PROTOCOLS = {
   1: 'SAE J1850 PWM (41.6k)', 2: 'SAE J1850 VPW (10.4k)', 3: 'ISO 9141-2', 4: 'ISO 14230-4 KWP (5 baud)',
@@ -269,11 +269,11 @@ export class Connection {
     const now = Date.now(), W = 150000;
     const a = this.atrv.filter(p => now - p[0] <= W), e = this.ecuV.filter(p => now - p[0] <= W);
     if (a.length < 6 || e.length < 6 || a.at(-1)[0] - a[0][0] < 45000) return;
-    const span = x => Math.max(...x.map(p => p[1])) - Math.min(...x.map(p => p[1]));
+    const span = x => maxOf(x.map(p => p[1])) - minOf(x.map(p => p[1]));
     if (span(a) < 0.05 && span(e) >= 0.15) {
       this.voltFrozen = true;
       try { localStorage.setItem('voltFrozen:' + (this.transport?.name || ''), '1'); } catch {}
-      bus.emit('voltsrc', { frozen: true, adapter: a.at(-1)[1], ecm: e.at(-1)[1], ecmMin: Math.min(...e.map(p => p[1])), ecmMax: Math.max(...e.map(p => p[1])) });
+      bus.emit('voltsrc', { frozen: true, adapter: a.at(-1)[1], ecm: e.at(-1)[1], ecmMin: minOf(e.map(p => p[1])), ecmMax: maxOf(e.map(p => p[1])) });
       this._setV(e.at(-1)[1], 'ecm');
     }
   }

@@ -8,7 +8,7 @@ function db() {
   if (dbp) return dbp;
   dbp = new Promise(res => {
     let done = false;
-    const fail = () => { if (!done) { done = true; store.persistent = false; res(null); } };
+    const fail = () => { if (!done) { done = true; store.persistent = false; res(null); globalThis.dispatchEvent?.(new Event('car-tech-storefail')); } };
     try {
       const r = indexedDB.open(DB, VER);
       r.onupgradeneeded = () => { const d = r.result; for (const s of STORES) if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); };

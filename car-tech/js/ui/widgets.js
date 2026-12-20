@@ -1,5 +1,5 @@
 // Visual widgets: circular gauges, glowing charts, network map, wiring diagrams.
-import { esc, fmtNum, conf } from '../common/util.js';
+import { esc, fmtNum, conf, maxOf, minOf } from '../common/util.js';
 import { PIDS, rangeStatus } from '../protocol/obd.js';
 
 /* ---------------- circular gauge ---------------- */
@@ -65,12 +65,12 @@ export function drawChart(cv, series, opts = {}) {
   const pad = { l: 42, r: 10, t: 10, b: 22 };
   const all = series.flatMap(s => s.data.map(p => p[1])).filter(v => v != null && !Number.isNaN(v));
   if (!all.length) { c.fillStyle = '#6b7d98'; c.font = '13px IBM Plex Sans Arabic'; c.textAlign = 'center'; c.fillText(opts.empty || 'لا توجد بيانات بعد', w / 2, hgt / 2); return; }
-  let mn = opts.min ?? Math.min(...all), mx = opts.max ?? Math.max(...all);
+  let mn = opts.min ?? minOf(all), mx = opts.max ?? maxOf(all);
   if (opts.band) { mn = Math.min(mn, opts.band[0]); mx = Math.max(mx, opts.band[1]); }
   if (mx - mn < 1e-6) { mx += 1; mn -= 1; }
   const span = mx - mn; mn -= span * 0.06; mx += span * 0.06;
   const ts = series.flatMap(s => s.data.map(p => p[0]));
-  const t1 = Math.max(...ts), t0 = opts.tspan ? t1 - opts.tspan : Math.min(...ts);
+  const t1 = maxOf(ts), t0 = opts.tspan ? t1 - opts.tspan : minOf(ts);
   const X = t => pad.l + (w - pad.l - pad.r) * ((t - t0) / ((t1 - t0) || 1));
   const Y = v => pad.t + (hgt - pad.t - pad.b) * (1 - (v - mn) / (mx - mn));
   if (opts.band) { c.fillStyle = 'rgba(51,227,155,.07)'; c.fillRect(pad.l, Y(opts.band[1]), w - pad.l - pad.r, Y(opts.band[0]) - Y(opts.band[1])); c.strokeStyle = 'rgba(51,227,155,.25)'; c.setLineDash([4, 4]); [opts.band[0], opts.band[1]].forEach(v => { c.beginPath(); c.moveTo(pad.l, Y(v)); c.lineTo(w - pad.r, Y(v)); c.stroke(); }); c.setLineDash([]); }
@@ -91,7 +91,7 @@ export function drawChart(cv, series, opts = {}) {
 }
 export function sparkline(values, color = '#3de0ff', w = 120, h = 34) {
   const v = values.filter(x => x != null); if (v.length < 2) return '<span class="dim small">—</span>';
-  const mn = Math.min(...v), mx = Math.max(...v), sp = mx - mn || 1;
+  const mn = minOf(v), mx = maxOf(v), sp = mx - mn || 1;
   const pts = v.map((x, i) => `${(i / (v.length - 1) * (w - 4) + 2).toFixed(1)},${(h - 3 - (x - mn) / sp * (h - 6)).toFixed(1)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" style="filter:drop-shadow(0 0 3px ${color})"/></svg>`;
 }

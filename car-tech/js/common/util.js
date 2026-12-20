@@ -33,6 +33,9 @@ export function noFaultText(ecus, base = 'لا توجد أعطال') {
   const n = (ecus || []).filter(e => e.status === 'partial' || (e.readError && e.status !== 'fault')).length;
   return n ? `${base} في الكمبيوترات المقروءة · ${n === 1 ? 'كمبيوتر واحد' : n + ' كمبيوترات'} أعطاله غير مقروءة` : base;
 }
+// Math.max(...arr) throws on very long arrays (Safari stops near 65k arguments): long sessions use these.
+export const maxOf = a => { let m = -Infinity; for (const x of a) if (x > m) m = x; return m; };
+export const minOf = a => { let m = Infinity; for (const x of a) if (x < m) m = x; return m; };
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 // Rejects if the promise has not settled within ms (storage on some phones can stall forever).
 export function withTimeout(p, ms, msg = 'انتهت المهلة') {
