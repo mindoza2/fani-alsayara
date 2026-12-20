@@ -10,7 +10,7 @@ import { describeDtc, setDtcMake, ftbText, dtcStatusText } from '../analysis/dtc
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
-import { enhancedPidInfo, profileFor } from '../makes/index.js';
+import { enhancedPidInfo, enhancedTag, profileFor } from '../makes/index.js';
 
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:20px;line-height:1.6}
@@ -192,7 +192,7 @@ export function sessionReportHtml(r) {
   for (const s of all) {
     if (s.text) { h += `<tr><td>${esc(nameOf(s))}<div class="dim">${esc(who(s.ecu))} · ${s.n} عينة</div>${descOf(s) ? `<div class="dim">${esc(descOf(s))}</div>` : ''}</td><td colspan="4">${esc(s.values.join(' ← '))}</td><td class="dim">حالات</td></tr>`; continue; }
     const j = !s.range ? '<span class="dim">بدون حد مرجعي</span>' : !s.judged ? '<span class="dim">ما توفّر الشرط</span>' : s.bad ? `<span class="bad">${Math.round(s.bad / s.judged * 100)}% خارج الحد</span>` : s.warn ? `<span class="warn">${Math.round(s.warn / s.judged * 100)}% قرب الحد</span>` : '<span class="ok">ضمن الطبيعي</span>';
-    h += `<tr><td>${esc(nameOf(s))} <span class="dim">${esc(s.unit)}</span>${s.gm ? ` <span class="tag">GM · ${s.conf === 'best' ? 'موثّقة' : 'تقديرية'}</span>` : ''}<div class="dim">${esc(who(s.ecu))} · ${s.n} عينة${descOf(s) ? ' — ' + esc(descOf(s)) : ''}${s.pid === 0x42 && s.range?.rvc ? ' — نظام الشحن RVC: 12.6–13.1V على البطارية بدون أحمال طبيعي' : ''}</div></td><td class="mono">${n2(s.min)}–${n2(s.max)}</td><td class="mono">${n2(s.avg)}</td><td class="mono">${n2(s.last)}</td><td class="mono">${rangeOf(s)}</td><td>${j}</td></tr>`;
+    h += `<tr><td>${esc(nameOf(s))} <span class="dim">${esc(s.unit)}</span>${s.gm ? ` <span class="tag">${s.lufi ? 'لوفي' : enhancedTag(s)} · ${s.conf === 'best' ? 'موثّقة' : 'تقديرية'}</span>` : ''}<div class="dim">${esc(who(s.ecu))} · ${s.n} عينة${descOf(s) ? ' — ' + esc(descOf(s)) : ''}${s.pid === 0x42 && s.range?.rvc ? ' — نظام الشحن RVC: 12.6–13.1V على البطارية بدون أحمال طبيعي' : ''}</div></td><td class="mono">${n2(s.min)}–${n2(s.max)}</td><td class="mono">${n2(s.avg)}</td><td class="mono">${n2(s.last)}</td><td class="mono">${rangeOf(s)}</td><td>${j}</td></tr>`;
   }
   h += '</table></div>';
   const order = new Map((S.series || []).map((x, k) => [x.k, k]));

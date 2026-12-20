@@ -11,7 +11,7 @@ import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '..
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
-import { profileFor, identifyModules, resetEnhanced, enhancedSupported } from '../makes/index.js';
+import { enhancedFor, identifyModules, resetEnhanced, enhancedSupported } from '../makes/index.js';
 import { computeStats, liveFindings } from '../analysis/session-findings.js';
 
 let rec = null, tok = null, timers = [], offs = [], wake = null, dirty = false, pauseTimer = null, beat = 0;
@@ -57,7 +57,7 @@ function start(reason = 'يدويًا') {
   // and on GM cars the manufacturer readings (oil pressure, transmission temperature, gear…)
   app.liveExtra = () => pidsToRecord();
   resetEnhanced();
-  const extra = profileFor(app.vehicle).enhanced;
+  const extra = enhancedFor(app.vehicle);
   if (extra) app.liveExtraRead = () => extra.readBatch(3);
   // each full scan of the session also reads who each computer is (part numbers, software, date)
   app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(app.vehicle, step, alive); };
@@ -91,7 +91,7 @@ function onLive() {
   for (const [k, v] of app.live) {
     if (!v?.t || v.t <= (rec.seen[k] || 0)) continue;
     rec.seen[k] = v.t;
-    const s = rec.series[k] ||= { pid: v.pid, ecu: v.ecu, name: v.gm ? v.name : v.pid === 0x42 ? 'فولت الكمبيوتر' : pidName(v.pid), unit: v.unit || PIDS[v.pid]?.[1] || '', pts: [], text: v.value == null, ...(v.gm ? { gm: true, conf: v.conf, mod: v.mod } : {}) };
+    const s = rec.series[k] ||= { pid: v.pid, ecu: v.ecu, name: v.gm ? v.name : v.pid === 0x42 ? 'فولت الكمبيوتر' : pidName(v.pid), unit: v.unit || PIDS[v.pid]?.[1] || '', pts: [], text: v.value == null, ...(v.gm ? { gm: true, conf: v.conf, mod: v.mod, ...(v.lufi ? { lufi: true } : {}) } : {}) };
     const last = s.pts[s.pts.length - 1];
     if (v.value != null) { const x = r3(v.value); if (!last || last[1] !== x || v.t - last[0] >= 5000) s.pts.push([v.t, x]); }
     else if (v.text != null && (!last || last[1] !== v.text)) s.pts.push([v.t, String(v.text)]);

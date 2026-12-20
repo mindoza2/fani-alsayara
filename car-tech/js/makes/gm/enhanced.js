@@ -6,6 +6,8 @@
 // gauge by more than one source, «est» = one source / unverified — the report says which.
 import { hex2, hex3 } from '../../common/util.js';
 import { STD_DIDS, ascii } from '../../protocol/uds.js';
+import { lufiValue } from '../../protocol/lufi.js';
+import { settings } from '../../common/store.js';
 import { app, exclusive } from '../../scan/core.js';
 
 const hex4 = n => n.toString(16).toUpperCase().padStart(4, '0');
@@ -23,14 +25,22 @@ export const GM_PIDS = [
   P(ECM, 0x1161, 'حرارة الجو (من حساس السيارة)', '°C', b => b[0] - 40, 'est'),
   P(ECM, 0x1564, 'ضغط غاز المكيف — الجهة العالية', 'psi', b => b[0] * 2.02, 'est', { d: 'ضغط الفريون في الجهة العالية والمكيف شغال (يعتمد على الجو).' }),
   ...[1, 2, 3, 4, 5, 6, 7, 8].map(c => P(ECM, 0x1192 + c, `زمن فتح البخاخ — سلندر ${c}`, 'ms', b => u16(b) / 65.5, 'est', { cyl: c, d: 'مدة فتح البخاخ في كل دورة؛ البخاخات المتقاربة طبيعي.' })),
-  ...[1, 2, 3, 4, 5, 6, 7, 8].map(c => P(ECM, c <= 4 ? 0x1204 + c : 0x11e5 + c, `احتراق ناقص الآن — سلندر ${c}`, 'عدّة', b => b[0], 'est', { cyl: c, rg: { ok: [0, 2], warn: [0, 10], when: 'running' }, d: 'عدد مرات الاحتراق الناقص الحالية لهذا السلندر.' })),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map(c => P(ECM, c <= 4 ? 0x1204 + c : 0x11e5 + c, `احتراق ناقص الآن — سلندر ${c}`, 'عدّة', b => b[0], c <= 4 ? 'best' : 'est', { cyl: c, rg: { ok: [0, 2], warn: [0, 10], when: 'running' }, d: 'عدد مرات الاحتراق الناقص الحالية لهذا السلندر.' })),
   ...[1, 2, 3, 4, 5, 6, 7, 8].map(c => P(ECM, c <= 4 ? 0x1200 + c : 0x11f3 + c, `سجل الاحتراق الناقص — سلندر ${c}`, 'عدّة', b => u16(b), 'est', { cyl: c, d: 'مجموع الاحتراق الناقص المسجّل لهذا السلندر.' })),
   P(TCM, 0x1940, 'حرارة زيت القير', '°C', b => b[0] - 40, 'best', { rg: { ok: [-40, 105], warn: [-40, 120], when: 'running' }, d: 'حرارة زيت القير. البارد طبيعي أول التشغيل ويسخن مع المشي؛ فوق 120°C ضرر على الزيت والقير.' }),
-  P(TCM, 0x199A, 'الغيار الحالي', '', b => b[0], 'best', { d: 'رقم الغيار اللي القير فيه الآن.' }),
+  P(TCM, 0x199A, 'الغيار الحالي', '', b => b[0], 'est', { d: 'رقم الغيار اللي القير فيه الآن. ملفات لوفي تطرح 2 من هالرقم — حط على D1 وشوف أي رقم يطلع.' }),
   P(TCM, 0x1991, 'انزلاق كلتش محوّل العزم', 'rpm', b => s16(b) / 8, 'est', { d: 'الفرق بين دوران المكينة ودخل القير. مع قفل الكلتش على السرعة يكون قريب من صفر.' }),
   P(TCM, 0x1992, 'زمن آخر تبديل غيار', 's', b => b[0] / 40, 'est', { d: 'كم استغرق آخر تبديل؛ الأطول من الطبيعي يعني انزلاق.' }),
   P(TCM, 0x199E, 'تيار صولونويد الضغط — الفعلي', 'A', b => b[0] * 0.0195, 'est'),
   P(TCM, 0x199F, 'تيار صولونويد الضغط — المطلوب', 'A', b => b[0] * 0.0195, 'est'),
+  // from the Lufi gauge GM pack (one source each, so «est»): oil pressure on other platforms, newer gearboxes, doors
+  P(ECM, 0x2476, 'حرارة البطارية', '°C', b => b[0] - 40, 'est', { d: 'حرارة البطارية من حساسها (السيارات اللي فيها حساس بطارية).' }),
+  ...[0x2345, 0x2344, 0x1c1b].map(did => P(ECM, did, 'ضغط زيت المكينة (منصة ثانية)', 'kPa', b => b[0] * 4, 'est', { rg: { ok: [100, 600], warn: [70, 700], when: 'warm' }, d: 'نفس ضغط الزيت لكن بعنوان منصات GM الأحدث (من ملفات لوفي).' })),
+  P(ECM, 0x1a2d, 'عزم المكينة', 'Nm', b => s16(b) / 4 - 40, 'est', { d: 'العزم اللي يحسبه الكمبيوتر (من ملفات لوفي).' }),
+  P(TCM, 0x210a, 'حرارة زيت القير (قيرات أحدث)', '°C', b => b[0] - 50, 'est', { rg: { ok: [-40, 105], warn: [-40, 120], when: 'running' }, d: 'حرارة زيت القير بعنوان القيرات الأحدث (من ملفات لوفي).' }),
+  P(TCM, 0x3201, 'الغيار الحالي (قيرات أحدث)', '', b => ((b[0] << 24) >> 24) - 2, 'est', { d: 'من ملفات لوفي: رقم موجب = غيار التقدم.' }),
+  P(ECM, 0x1b30, 'الغيار الحالي (قير 8 سرعات)', '', b => b[0] - 3, 'est', { t: v => ({ '-2': 'N', '-1': 'P', 0: 'R' })[v] ?? String(v), d: 'من ملفات لوفي: P و R و N أو رقم الغيار.' }),
+  ...[['أمامي يسار', 0x8085], ['أمامي يمين', 0x8086], ['خلفي يسار', 0x8087], ['خلفي يمين', 0x8088]].map(([w, did]) => P(BCM, did, `باب ${w}`, '', b => b[0], 'est', { d: 'حساس الباب (من ملفات لوفي). افتح الباب وشوف الرقم يتغير؛ أي رقم يعني مفتوح ما تأكدنا منه.' })),
   ...[1, 2, 3, 4].map(k => P(BCM, 0x5004 + k, `ضغط الكفر ${k}`, 'kPa', b => u16(b) / 16, 'best', { rg: { ok: [220, 320], warn: [180, 360] }, d: 'من حساسات ضغط الكفرات عبر كمبيوتر الهيكل (×0.145 = psi). ترتيب الكفرات حسب برمجة السيارة.' })),
 ];
 const key = p => `${hex3(p.res)}:22${hex4(p.did)}`;
@@ -38,17 +48,22 @@ const sup = new Map(), fails = new Map();
 let cursor = 0, pcursor = 0;
 // the ones that matter most are read on every round; the rest take turns
 const PRIORITY = new Set([0x1470, 0x1154, 0x1940, 0x199a, 0x1991, 0x11a6, 0x1141]);
-export const gmPidInfo = k => GM_PIDS.find(p => key(p) === k || ('22' + hex4(p.did)) === k);
+// Readings imported from Lufi INI files (Settings) work on any make; a built-in one with the same address wins.
+const imported = () => (settings().lufiPids || []).map(q => ({ m: 'قراءة مستوردة (لوفي)', ...q, f: b => lufiValue(q, b), l: 'est', lufi: true, rg: null }));
+export const lufiCount = () => (settings().lufiPids || []).length;
+const table = () => { const own = app.vehicle?.group === 'GM' ? GM_PIDS : [], have = new Set(own.map(key)); return [...own, ...imported().filter(p => !have.has(key(p)))]; };
+const all = () => { const have = new Set(GM_PIDS.map(key)); return [...GM_PIDS, ...imported().filter(p => !have.has(key(p)))]; };
+export const gmPidInfo = k => all().find(p => key(p) === k || ('22' + hex4(p.did)) === k);
 // position in the list above (the report keeps this order: cylinders 1, 2, 3…)
-export const gmOrder = k => { const i = GM_PIDS.findIndex(p => key(p) === k || ('22' + hex4(p.did)) === k); return i < 0 ? 999 : i; };
+export const gmOrder = k => { const i = all().findIndex(p => key(p) === k || ('22' + hex4(p.did)) === k); return i < 0 ? 999 : i; };
 // readings for cylinders the engine does not have are never asked for (a V6 has no cylinder 7)
 const cylOk = p => { const n = app.cylinders?.(); return !p.cyl || !n || p.cyl <= n; };
 
 // Reads a few of the readings (rotating), from inside the live poll. Returns live entries.
 export async function readGmBatch(max = 3) {
   const elm = app.conn.elm;
-  if (!elm?.isCan || elm.is29 || app.vehicle.group !== 'GM') return [];
-  const list = GM_PIDS.filter(p => sup.get(key(p)) !== false && cylOk(p));
+  if (!elm?.isCan || elm.is29) return [];
+  const list = table().filter(p => sup.get(key(p)) !== false && cylOk(p));
   if (!list.length) return [];
   const pri = list.filter(p => PRIORITY.has(p.did)), rest = list.filter(p => !PRIORITY.has(p.did));
   const batch = [];
@@ -68,14 +83,14 @@ export async function readGmBatch(max = 3) {
       sup.set(key(p), true);
       const v = p.f(m.bytes.slice(3));
       if (!Number.isFinite(v)) continue;
-      out.push({ key: key(p), ecu: hex3(p.res), pid: '22' + hex4(p.did), name: p.n, unit: p.u, value: v, text: Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0), gm: true, conf: p.l, mod: p.m });
+      out.push({ key: key(p), ecu: hex3(p.res), pid: '22' + hex4(p.did), name: p.n, unit: p.u, value: v, text: p.t ? p.t(v) : Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0), gm: true, lufi: p.lufi || undefined, conf: p.l, mod: p.m });
     }
   } finally {
     try { await elm.clearPhysical(); await elm.functional(); } catch {}
   }
   return out;
 }
-export const gmSupported = () => GM_PIDS.filter(p => sup.get(key(p)) === true && cylOk(p)).length;
+export const gmSupported = () => table().filter(p => sup.get(key(p)) === true && cylOk(p)).length;
 export function resetGm() { sup.clear(); fails.clear(); cursor = 0; }
 
 /* ---------------- identification ---------------- */

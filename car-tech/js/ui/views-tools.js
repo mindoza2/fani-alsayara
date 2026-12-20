@@ -9,6 +9,7 @@ import { describeDtc } from '../analysis/dtcdb.js';
 import { correlate } from '../analysis/diag.js';
 import { SIDS, STD_DIDS, nrcText } from '../protocol/uds.js';
 import { store, settings, saveSettings } from '../common/store.js';
+import { parseLufiIni } from '../protocol/lufi.js';
 import { aiAvailable, buildContext, askClaude, localAnswer, saveAnswer } from '../ai/ai.js';
 import { scanReportHtml } from '../reports/scan-report.js';
 import { session } from '../live/session.js';
@@ -299,6 +300,10 @@ export function settingsView(c) {
       <div class="small muted">أضف ملفات JSON فيها: أسماء كمبيوترات بعناوينها، روتينات/اختبارات/تهيئات بأسمائها وتحذيراتها، شروحات أكواد خاصة بالمصنّع، ومخططات كهربائية. كل ما يأتي منها يُعلَّم «أفضل جهد».</div>
       <div class="btn-row" style="margin-top:8px"><label class="btn">استيراد ملف<input type="file" accept=".json,application/json" id="lImp" hidden></label><button class="btn ghost" id="lTpl">تنزيل قالب فارغ</button></div>
       <div class="list" style="margin-top:8px">${libs.map(l => `<div class="row small"><span style="flex:1">${esc(l.name)}</span><span class="dim">${fmtDate(l.t)}</span><button class="btn sm ghost" data-ldel="${l.id}">حذف</button></div>`).join('') || '<div class="dim small">لا توجد مكتبات مضافة — يُستخدم الأساس المدمج فقط.</div>'}</div></div>
+    <div class="card"><h2>قراءات لوفي (ملفات INI)</h2>
+      <div class="small muted">ملفات عدّاد لوفي (أي ماركة): كل ملف قراءة خاصة ($22). التطبيق يقرا القراءات هذي في الجلسة الحية، وأي قراءة ما ترد عليها السيارة تنشال لحالها. كلها «تقديري». أوامر القراءة بس تنقبل.</div>
+      <div class="btn-row" style="margin-top:8px"><label class="btn">استيراد ملفات INI<input type="file" accept=".ini,.INI" multiple id="luImp" hidden></label>${(s.lufiPids || []).length ? '<button class="btn ghost" id="luDel">حذف الكل</button>' : ''}</div>
+      <div class="list" style="margin-top:8px">${(s.lufiPids || []).map(q => `<div class="row small"><span style="flex:1">${esc(q.n)}</span><span class="dim mono">${hex3(q.req)} · 22${hex4(q.did)}</span></div>`).join('') || '<div class="dim small">ما فيه ملفات مستوردة.</div>'}</div></div>
     <div class="card"><h2>البيانات على هذا الجهاز</h2>
       <div class="btn-row"><button class="btn" id="dExp">تصدير نسخة احتياطية</button><label class="btn">استيراد نسخة<input type="file" accept=".json" id="dImp" hidden></label><button class="btn danger" id="dClr">حذف كل البيانات…</button></div></div>
     <div class="card"><h2>عن البرنامج والصدق في القدرات</h2><ul class="small">
@@ -319,6 +324,18 @@ export function settingsView(c) {
     $('#vSpeak', c).onchange = e => saveSettings({ speak: e.target.checked });
     $('#vLang', c).onchange = e => saveSettings({ voiceLang: e.target.value });
     $('#bSave', c).onclick = () => { saveSettings({ extraUuids: $('#bU', c).value.split(/[,\s]+/).map(x => x.trim()).filter(Boolean) }); toast('سيُستخدم في الاتصال القادم', 'ok'); };
+    $('#luImp', c).onchange = async e => {
+      const have = settings().lufiPids || [], add = [], bad = [];
+      for (const f of e.target.files) {
+        const r = parseLufiIni(await f.arrayBuffer(), f.name);
+        if (!r.ok) { bad.push(`${f.name}: ${r.why}`); continue; }
+        if (![...have, ...add].some(q => q.res === r.pid.res && q.did === r.pid.did)) add.push(r.pid);
+      }
+      saveSettings({ lufiPids: [...have, ...add] });
+      toast(`أُضيفت ${add.length} قراءة${bad.length ? ` · رُفض ${bad.length}: ${bad.slice(0, 3).join(' — ')}` : ''}`, bad.length && !add.length ? 'err' : 'ok');
+      e.target.value = ''; draw();
+    };
+    const luDel = $('#luDel', c); if (luDel) luDel.onclick = async () => { if (await confirmAction({ title: 'حذف قراءات لوفي', what: 'كل القراءات المستوردة من ملفات INI تنحذف من هالجهاز.' })) { saveSettings({ lufiPids: [] }); draw(); } };
     $('#lImp', c).onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try {

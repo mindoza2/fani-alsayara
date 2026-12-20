@@ -3,6 +3,7 @@
 import generic, { WMI, KNOWN_MAKES, groupOf } from './generic.js';
 import gm from './gm/index.js';
 import hyundai from './hyundai/index.js';
+import { lufiCount } from './gm/enhanced.js';
 
 const PROFILES = [gm, hyundai];
 
@@ -23,6 +24,8 @@ export const enhancedPidInfo = s => enhancedOf(s)?.pidInfo(s.pid) || null;
 export const enhancedOrder = (s, k) => enhancedOf(s)?.order(k) ?? 0;
 export const enhancedTag = s => enhancedOf(s)?.tag || '';
 export const enhancedLabel = s => enhancedOf(s)?.label || '';
+// The car's own manufacturer readings; any car gets the reader when Lufi files were imported (they carry their own addresses).
+export const enhancedFor = v => profileFor(v).enhanced || (lufiCount() ? gm.enhanced : null);
 export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
 export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
 // Identification: GM $1A identifiers only on GM cars; every car gets the standard UDS ones.
