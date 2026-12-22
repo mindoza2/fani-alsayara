@@ -9,7 +9,9 @@ export default {
   charging: () => ({ strategy: 'classic', ok: [13.5, 14.8], warn: [13.0, 15.2], note: '' }),
   addressRanges: [],
   moduleName: () => null,
-  codes: {},
+  codes: {}, // the maker's own codes: {code: {text, conf, src, k?, link?, lost?}}, k = what it tests (analysis/knowledge.js)
+  bulletins: () => [], // (vehicle) → the maker's bulletins that change where to look first
+  gates: [], // [{test, name, by}]: which fault stops which self-test
   limits: () => null, // (vehicle) → {src, rows}: where this car's computer sets a code
   subText: null, // (hex) → meaning of the maker's own fault sub-type, for codes read with readDtcs
   readDtcs: null, // (elm, mod) → {proto, dtcs, error}: the maker's own request, for computers that refuse the standard ones

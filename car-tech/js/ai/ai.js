@@ -3,10 +3,9 @@
 import { store, settings } from '../common/store.js';
 import { session } from '../live/session.js';
 import { describeDtc } from '../analysis/dtcdb.js';
-import { correlate } from '../analysis/diag.js';
 import { uid } from '../common/util.js';
 import { chargeRange } from '../protocol/obd.js';
-import { analyze, analysisCtx, analysisText } from '../analysis/analyst.js';
+import { analyze, analysisCtx, analysisText, orderOf } from '../analysis/analyst.js';
 
 const SYSTEM = `أنت «فني السيارة»: مختص تشخيص سيارات يجمع ثلاث خبرات: ميكانيكي، وكهربائي سيارات، ومبرمج كمبيوترات سيارات. تتكلم العربية بوضوح وباختصار عملي.
 - استخدم بيانات السيارة المرفقة (الأعطال، الجاهزية، القيم الحية، تحليل المحلّل، ودائرة كل عطل من مخطط السيارة) كأدلة، واذكر الدليل اللي اعتمدت عليه.
@@ -78,8 +77,9 @@ export async function localAnswer(q, app) {
   const parts = [];
   if (codes.length) {
     for (const c of codes) { const d = describeDtc(c); parts.push(`• ${c}: ${d.text} [${d.conf === 'sure' ? 'موثوق' : d.conf === 'best' ? 'أفضل جهد' : 'تقديري'}]`); }
-    const cor = correlate({ dtcs: codes.map(code => ({ code })), live: {}, trims: null });
-    if (cor[0]) parts.push(`\nالترجيح: ${cor[0].title}\n` + cor[0].causes.map(c => `  - ${c.t} (${Math.round(c.p * 100)}%)`).join('\n') + '\nخطوات:\n' + cor[0].steps.map((s, i) => `  ${i + 1}. ${s.t} — القياس: ${s.m} — المتوقع: ${s.e}`).join('\n'));
+    const all = app.allDtcs(), it = analyze({ ...analysisCtx(app), dtcs: codes.flatMap(code => { const seen = all.filter(d => d.code === code); return seen.length ? seen : [{ code }]; }) }).items[0];
+    if (it) parts.push([`\n${it.title}`, it.state, it.unknown ? 'ما نعرف سبب هالكود.' : it.causes.map((c, i) => `  ${orderOf(i, it.causes.length)}: ${c.t}`).join('\n'),
+      ...it.links.map(l => `مربوط به ${l.codes.join(' ')}: ${l.why}`), it.elec.rows.length ? 'الكهرب:\n' + it.elec.rows.map(r => `  - ${r.k}: ${r.t}. المفروض: ${r.want}`).join('\n') : ''].filter(Boolean).join('\n'));
   }
   const nq = norm(q);
   if (/جاهزي|فحص دوري|readiness/.test(nq) && app.readinessSummary?.()) parts.push('الجاهزية الحالية: ' + app.readinessSummary());
@@ -87,8 +87,8 @@ export async function localAnswer(q, app) {
   if (/اعطال|عطل|اكواد/.test(nq) && !codes.length) {
     const d = app.allDtcs();
     parts.push(d.length ? 'الأعطال المسجلة: ' + d.map(x => `${x.code} (${describeDtc(x.code).text})`).join('، ') : 'لا توجد أعطال مسجلة من آخر فحص.');
-    const cor = correlate({ dtcs: d, live: app.liveValues?.() || {}, trims: app.trims?.(), charge: chargeRange(app.vehicle) });
-    if (cor[0]) parts.push('الأرجح: ' + cor[0].title);
+    const it = analyze(analysisCtx(app)).items.find(x => !x.known);
+    if (it) parts.push(`ابدأ بـ: ${it.title}${it.state ? ` (${it.state})` : ''}${it.causes[0] ? `\n${it.causes[0].t}` : ''}`);
   }
   // saved library
   const lib = await store.all('ai');

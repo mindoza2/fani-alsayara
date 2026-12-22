@@ -15,6 +15,9 @@
 | الفحص الشامل، الاتصال، أو حالة التطبيق العامة | `scan/` | `core.js` |
 | القراءات الحية أو تسجيل الجلسة | `live/` | `poll.js`، `session.js` |
 | حكم غلط على السيارة: شرح كود، سبب، أو نتيجة جلسة | `analysis/` | `dtcdb.js`، `analyst.js`، `diag.js`، `session-findings.js` |
+| سبب كود غلط أو ناقص (وش يفحص الكمبيوتر، والأسباب بالترتيب) | `analysis/`، `makes/gm/` | `knowledge.js` للأكواد القياسية، `gm/codes.js` لأكواد الصانع ونشراته |
+| عطلين المفروض ينربطون أو ينفصلون | `analysis/` | `links.js` (`RULES`) |
+| فيوز أو ريليه أو سلك أو أرضي غلط مع العطل | `makes/gm/` | `electric.js` و`wiring.js` |
 | «اسأل الفني» | `ai/` | `ai.js` |
 | شكل التقرير أو محتواه | `reports/` | `scan-report.js`، `session-report.js` |
 | الشاشات والأزرار والتنقّل | `ui/` | `views-*.js`، `widgets.js`، `nav.js`، `app.js` |

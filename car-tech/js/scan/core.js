@@ -360,6 +360,7 @@ export async function moduleScan(fullRange = false) {
     }
   }, { cancelable: true });
 }
+const U_ANSWERS = { U0100: /المكينة|ECM|PCM/, U0101: /القير|TCM/, U0121: /الفرامل|ABS|EBCM/, U0140: /الهيكل|BCM/, U0151: /الوسائد|SRS/, U0155: /العدادات|IPC/, U0164: /المكيف|HVAC|FATC/, U0168: /منع السرقة/ };
 const U_EXPECT = { U0100: 'كمبيوتر المكينة', U0101: 'كمبيوتر القير', U0121: 'كمبيوتر الفرامل ABS', U0140: 'كمبيوتر الهيكل BCM', U0151: 'كمبيوتر الوسائد الهوائية', U0155: 'لوحة العدادات', U0164: 'كمبيوتر المكيف', U0168: 'وحدة منع السرقة' };
 export function finalizeStatuses() {
   for (const e of app.ecus.values()) {
@@ -369,7 +370,8 @@ export function finalizeStatuses() {
   }
   // expected but silent modules (from U-codes)
   for (const k of [...app.ecus.keys()]) if (app.ecus.get(k).ghost) app.ecus.delete(k);
-  const lost = new Set(app.allDtcs().map(d => d.code).filter(c => U_EXPECT[c]));
+  const names = [...app.ecus.values()].filter(e => !['noresp', 'unreach'].includes(e.status)).map(e => e.name || '');
+  const lost = new Set(app.allDtcs().map(d => d.code).filter(c => U_EXPECT[c] && !names.some(n => U_ANSWERS[c].test(n)))); // one that answered is not silent: the loss was in the past
   for (const c of lost) app.ecus.set('ghost:' + c, { key: 'ghost:' + c, ghost: true, name: U_EXPECT[c], status: 'noresp', addr: 'متوقّع من الكود ' + c, conf: 'best', note: `كمبيوتر آخر سجّل الكود ${c} (فقد الاتصال) — إن ظهر هذا الكمبيوتر في المسح فالفقد كان متقطعًا.` });
   // unreachable networks
   for (const k of [...app.ecus.keys()]) if (k.startsWith('unreach:')) app.ecus.delete(k);

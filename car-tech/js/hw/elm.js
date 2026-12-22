@@ -202,6 +202,10 @@ export class Elm {
     const cmd = hex.replace(/\s+/g, '').toUpperCase();
     let r = this.parse(await this.send(cmd, timeout), cmd);
     if (r.garbled && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) r = this.parse(await this.send(cmd, timeout), cmd);
+    // a slow computer's later frames come after the adapter stopped listening: ask once more with its longest wait
+    if (r.cut && this.isCan && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) {
+      try { await this.at('AT0'); await this.at('STFF'); const again = this.parse(await this.send(cmd, Math.max(timeout, 5000)), cmd); if (!again.cut && again.ok) r = again; } finally { await this.at('AT1'); await this.at('ST32'); }
+    }
     return r;
   }
   parse(raw, cmd) {
@@ -243,6 +247,7 @@ export class Elm {
         this._push(out, hdr, data);
       }
     }
+    out.cut = asm.size > 0;
     if (asm.size) out.error ||= 'رد ناقص من الكمبيوتر (ما وصلت كل الإطارات) — أعد المحاولة'; // incomplete multi-frame: never shown as a full answer
     // drop "response pending" if a final answer came from that module
     out.msgs = out.msgs.filter(m => !(m.neg && m.nrc === 0x78 && out.msgs.some(o => o.ecu === m.ecu && !(o.neg && o.nrc === 0x78))));

@@ -124,6 +124,32 @@ export function stateStats(r) {
   return { secs, rows };
 }
 
+// Fuel trims of the whole recording by engine state, in the shape trimAnalysis gives: how the mixture behaves
+// at a warm idle against how it behaves on the road. null when neither was recorded.
+export function sessionTrims(r) {
+  const pids = new Set([0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0c, 0x0d, 0x67]);
+  const { rows } = stateStats({ series: Object.fromEntries(Object.entries(r.series || {}).filter(([, s]) => pids.has(s.pid) && !s.gm)) });
+  const avg = (pid, st) => rows.find(x => r.series[x.k].pid === pid)?.by[st]?.avg ?? null;
+  const tot = (b, st) => { const l = avg(b === 1 ? 0x07 : 0x09, st); return l == null ? null : l + (avg(b === 1 ? 0x06 : 0x08, st) || 0); };
+  const o = { n: 0, session: true };
+  for (const b of [1, 2]) { o['idle' + b] = tot(b, 'idle'); o['cruise' + b] = tot(b, 'cruise') ?? tot(b, 'load'); const v = [o['idle' + b], o['cruise' + b]].filter(x => x != null); o['all' + b] = v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; }
+  if (o.all1 == null) return null;
+  o.hasBank2 = o.all2 != null;
+  if (o.idle1 != null && o.cruise1 != null) { const d = o.idle1 - o.cruise1; o.pattern = d > 5 ? 'vacuum' : d < -5 ? 'delivery' : 'flat'; }
+  return o;
+}
+
+// The lowest voltage the engine computer got while the engine was running (cranking dips are normal). null = not recorded.
+export function sessionLowVolt(r) {
+  const of = pid => Object.values(r.series || {}).find(s => s.pid === pid && !s.gm)?.pts || [];
+  const rpm = of(0x0c); let i = 0, low = null;
+  for (const [t, v] of of(0x42)) {
+    while (i < rpm.length - 1 && rpm[i + 1][0] <= t) i++;
+    if (rpm[i] && Math.abs(rpm[i][0] - t) < 5000 && rpm[i][1] > 400 && v > 5 && (low == null || v < low)) low = v;
+  }
+  return low;
+}
+
 /* ------------------------------ what the readings say ------------------------------ */
 // Findings from the recorded values themselves (no fault code needed): warm-up, charging, an
 // adapter whose voltage is frozen, codes cleared a moment ago, misfire counts, gaps in the reading.
@@ -205,7 +231,7 @@ export function liveFindings(r, S = computeStats(r)) {
   // the engine had been running before the first reading
   if (S.rtFirst > 120) out.push({ kind: 'info', area: null, t: `المكينة كانت شغالة ${mins(S.rtFirst)} قبل أول قراءة`, d: 'إذا فيه شكوى وقت التشغيل البارد، سجّل جلسة من لحظة تشغيل المكينة.' });
   // idle quality: stopped, engine warm
-  const spdS = ser(0x0d), spk = ser(0x0e);
+  const spdS = ser(0x0d), spk = ser(0x0e), mixT = sessionTrims(r), idleMix = mixT?.idle1 == null ? null : [mixT.idle1, mixT.idle2 ?? 0].sort((a, b) => Math.abs(b) - Math.abs(a))[0];
   if (rpmS && ect) {
     const idleAt = t => (at(spdS, t) ?? 0) < 1 && (at(ect, t) ?? 0) > 75;
     const ir = rpmS.pts.filter(([t, x]) => x > 400 && idleAt(t)).map(p => p[1]);
@@ -213,7 +239,7 @@ export function liveFindings(r, S = computeStats(r)) {
       const avg = ir.reduce((a, b) => a + b, 0) / ir.length, sd = Math.sqrt(ir.reduce((a, b) => a + (b - avg) ** 2, 0) / ir.length);
       const sp = spk ? spk.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400).map(p => p[1]) : [];
       const spkSpan = sp.length >= 10 ? spanOf(sp) : 0, lo = minOf(ir);
-      if (sd > 20 || spkSpan > 15 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(maxOf(ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(minOf(sp))} و ${n1(maxOf(sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
+      if (sd > 20 || spkSpan > 15 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(maxOf(ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(minOf(sp))} و ${n1(maxOf(sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة. ${idleMix != null && Math.abs(idleMix) <= 5 ? `الخلطة سليمة على الخمول (${n1(idleMix)}%)، فتهريب الهوا بعيد. ابدأ ببوابة متّسخة` : 'الأسباب الشائعة: تسريب هواء، بوابة متّسخة'}، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
     }
     // a load that comes back at regular intervals at idle (compressor, fan): MAF peaks
     const maf = ser(0x10), ld = ser(0x04), mp = ser(0x0b);

@@ -34,11 +34,12 @@ export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
 export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
 // Identification: GM $1A identifiers only on GM cars; every car gets the standard UDS ones.
 export { bindApp } from './gm/enhanced.js';
-export const identifyModules = (v, step, alive) => gm.enhanced.identify(step, alive, { gmlan: profileFor(v) === gm, nameOf: ident => gm.moduleName(null, null, ident) });
+export const identifyModules = (v, step, alive) => gm.enhanced.identify(step, alive, { gmlan: profileFor(v) === gm, nameOf: ident => gm.moduleName(null, null, ident, v) });
 
 // Wiring diagrams: GM GMT900 is the only platform drawn so far.
 // shortcut: one platform, so its names pass straight through here; give profiles a `wiring` field when a second platform arrives.
 export * from './gm/wiring.js';
+export { gmElectric } from './gm/electric.js';
 
 // Manufacturer address ranges to scan: every profile's when the make is unknown or a full scan was asked for.
 export const makeRanges = (v, all) => all ? PROFILES.flatMap(p => p.addressRanges) : profileFor(v).addressRanges;

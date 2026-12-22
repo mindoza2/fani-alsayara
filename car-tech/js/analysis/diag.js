@@ -45,15 +45,15 @@ export function correlate(ctx) {
     const n = pVac + pMaf + pFuel + pEx;
     add({
       title: both ? 'خلطة فقيرة في البنكين — سبب مشترك' : `خلطة فقيرة في ${lean[0] === 'P0171' ? 'بنك1' : 'بنك2'} فقط — سبب في جهة واحدة`,
-      codes: lean.concat(mis), circuit: 'lean', score: 0.9,
+      codes: lean, circuit: 'lean', score: 0.9,
       causes: both ? [
         { t: 'تسريب هواء بعد حساس MAF (خراطيم، PCV، جوان المنيفولد، بوستر الفرامل)', p: pVac / n },
         { t: 'حساس MAF متّسخ أو يقرأ أقل من الواقع', p: pMaf / n },
         { t: 'ضغط وقود ضعيف (طرمبة/فلتر/منظّم)', p: pFuel / n },
         { t: 'تسريب عادم قبل حساس الأكسجين', p: pEx / n },
       ] : [
-        { t: 'تسريب هواء في جهة البنك المتأثر (جوان المنيفولد لتلك الجهة)', p: 0.55 },
-        { t: 'بخاخ ضعيف/مسدود في ذلك البنك', p: 0.25 },
+        { t: 'تسريب هواء في جهة البنك المتأثر (جوان المنيفولد لتلك الجهة)', p: t?.pattern === 'delivery' ? 0.2 : 0.55 },
+        { t: 'بخاخ ضعيف/مسدود في ذلك البنك (وقود ناقص)', p: t?.pattern === 'delivery' ? 0.6 : 0.25 },
         { t: 'حساس الأكسجين الأمامي لذلك البنك يقرأ خطأ', p: 0.2 },
       ],
       evidence: ev,
@@ -136,7 +136,7 @@ export function correlate(ctx) {
     evidence: ['P0128'].concat(ctx.live?.[0x05] != null ? [`حرارة التبريد الآن ${ctx.live[0x05].toFixed(0)}°C`] : []),
     steps: [{ t: 'راقب حرارة التبريد من تشغيل بارد', m: 'ECT', e: 'تصل 85–100°C خلال 10–15 دقيقة قيادة' }],
   });
-  const evap = has(codes, /^P04(4[0-9]|5[0-9])$/);
+  const evap = has(codes, /^P04(40|42|55|56|57)$/); // leaks only: valve, sensor and circuit codes are other faults
   if (evap.length) add({
     title: 'نظام بخار الوقود EVAP', codes: evap, circuit: 'evap', score: 0.6,
     causes: [{ t: 'غطاء خزان الوقود غير محكم/تالف', p: has(codes, /^P04(55|57)$/).length ? 0.45 : 0.3 }, { t: 'صمام التهوية (Vent)', p: 0.3 }, { t: 'صمام التنقية (Purge)', p: 0.2 }, { t: 'تسريب في الخراطيم/علبة الفحم', p: 0.2 }],
@@ -150,7 +150,7 @@ export function correlate(ctx) {
     evidence: [`أكواد: ${list(srs)}`],
     steps: [{ t: 'افصل البطارية وانتظر المدة التي يحددها المصنّع قبل لمس أي فيش SRS', m: '—', e: 'لا تقِس مقاومة الوسادة بالملتيميتر أبدًا' }, { t: 'افحص الفيشات تحت المقاعد (مقعد مرتخٍ أو مسحوب)', m: 'نظري', e: 'مثبّتة وغير متأكسدة' }],
   });
-  const tm = has(codes, /^P0016|^P0017|^P0018|^P0019|^P001[0-4]|^P002[0-4]/);
+  const tm = has(codes, /^P00(1[124-9]|2[1245])$/); // the timing itself; the actuator's circuit is another fault
   if (tm.length) add({
     title: 'توقيت/تنظيم عمود الكامات', codes: tm, circuit: 'vvt', score: 0.7,
     causes: [{ t: 'مستوى/نوع/لزوجة الزيت', p: 0.3 }, { t: 'صولونويد التحكم بالكامات', p: 0.3 }, { t: 'تمدد سلسلة التوقيت أو تلف المنظّم', p: 0.4 }],
@@ -179,7 +179,7 @@ export function correlate(ctx) {
   const covered = new Set(out.flatMap(o => o.codes));
   for (const c of codes.filter(c => !covered.has(c))) {
     const d = describeDtc(c);
-    add({ title: `${c}: ${d.text}`, codes: [c], circuit: circuitFor(c), score: 0.4, conf: 'est', causes: [{ t: 'الفيش أو الأسلاك', p: 0.5 }, { t: 'القطعة نفسها', p: 0.35 }, { t: 'الكمبيوتر أو برمجته', p: 0.15 }], evidence: [`كود منفرد بدون ارتباط بأكواد أخرى`], steps: [{ t: 'افحص الفيش والأسلاك للقطعة المذكورة', m: 'تغذية/أرضي/إشارة', e: 'حسب المخطط' }] });
+    add({ title: `${c}: ${d.text}`, codes: [c], circuit: circuitFor(c), score: 0.4, conf: 'est', single: true, causes: [], evidence: [], steps: [] }); // the analyst fills it, or says it does not know
   }
   // A permanent-only code was confirmed in the past and is waiting for a passing re-test — say so
   const kinds = {}; for (const d of ctx.dtcs) if (d.kind) (kinds[d.code] ||= new Set()).add(d.kind);

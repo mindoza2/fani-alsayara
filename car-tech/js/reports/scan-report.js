@@ -1,6 +1,7 @@
 // Standalone HTML reports (open anywhere, no internet needed).
 import { esc, fmtDate, fmtTime, safeImg, noFaultText } from '../common/util.js';
 import { describeDtc } from '../analysis/dtcdb.js';
+import { orderOf, AREA } from '../analysis/analyst.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:24px;line-height:1.6}
@@ -10,6 +11,18 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px 8px;b
 .ok{color:#33e39b}.bad{color:#ff5468}.warn{color:#ffb547}.dim{color:#8394ad;font-size:13px}.tag{display:inline-block;font-size:11px;border:1px solid #3a4b68;border-radius:6px;padding:0 6px;margin-inline-start:6px}
 .demo{background:#2a1d4a;border:1px solid #6b4fc9;border-radius:10px;padding:8px 12px;margin:10px 0}
 @media print{body{background:#fff;color:#000}.card{background:#fff;border-color:#ccc}}`;
+// One analysed fault, the same in the scan report and the session report. Older saved sessions lack the newer fields.
+export function analysisCard(it, extra = []) {
+  const ev = [...new Set([...(it.evidence || []), ...extra])], tests = it.tests || (it.tree || []).filter(n => n.k !== 'end').map(n => `${n.t}${n.expect ? ` — المتوقع: ${n.expect}` : ''}`), el = it.elec;
+  return `<div class="card"><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span>${it.safety ? ' <span class="tag bad">سلامة</span>' : ''} <span class="tag">تقديري</span>
+    ${it.state ? `<div class="${it.now ? 'bad' : 'ok'}">${esc(it.state)}</div>` : ''}
+    ${it.causes.length ? `<ol>${it.causes.map((c, i) => `<li><b>${orderOf(i, it.causes.length)}:</b> ${esc(c.t)} <span class="tag">${esc(AREA[c.area]?.[0] || '')}</span>${c.why ? `<div class="dim">${esc(c.why)}</div>` : ''}</li>`).join('')}</ol>` : '<div>ما نعرف سبب هالكود.</div>'}
+    ${it.links?.length ? `<div><b>مربوط به:</b>${it.links.map(l => `<div class="dim"><span class="mono">${esc(l.codes.join(' '))}</span> ${esc(l.why)}</div>`).join('')}</div>` : ''}
+    ${ev.length ? `<div class="dim" style="margin-top:6px">الأدلة: ${esc(ev.join(' · '))}</div>` : ''}
+    ${el?.rows?.length ? `<details open><summary>كهرب هالعطل: وش تقيس وكم المفروض</summary><table><tr><th>النقطة</th><th>المكان</th><th>المفروض</th></tr>${el.rows.map(r => `<tr><td>${esc(r.k)}</td><td>${esc(r.t)}</td><td>${esc(r.want)}</td></tr>`).join('')}</table>${el.note ? `<div class="warn">${esc(el.note)}</div>` : ''}${(el.shares || []).map(x => `<div class="dim">${esc(x)}</div>`).join('')}</details>`
+      : it.path?.length ? `<div class="dim">الدائرة: ${esc(it.path.map(p => p.pin && p.pin !== p.label ? `${p.label} = ${p.pin}` : p.label).join(' · '))}</div>` : ''}
+    ${tests.length ? `<details><summary>خطوات الفحص على السيارة (${tests.length})</summary><ol class="dim">${tests.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`;
+}
 const CONF = { sure: 'موثوق', best: 'أفضل جهد', est: 'تقديري' };
 const head = (title, demo) => `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body><div class="w">
 <h1>${esc(title)}</h1><div class="dim">أُنشئ بواسطة «فني السيارة» — ${fmtDate(Date.now())}</div>${demo ? '<div class="demo">⚠ هذا التقرير من الوضع التجريبي ببيانات نموذجية وليس من سيارة حقيقية.</div>' : ''}`;
@@ -53,8 +66,8 @@ export function scanReportHtml(s, diag = []) {
     h += '</table><div class="dim">تُعرض هنا الاختبارات الراسبة واختبارات الحفاز وعدّادات الاحتراق الناقص فقط. القيمة كما يحسبها الكمبيوتر — كلما اقتربت من الحد كان الهامش أضيق.</div></div>';
   }
   if (diag.length) {
-    h += '<h2>التشخيص الموجّه (ترجيح)</h2>';
-    for (const d of diag.slice(0, 5)) h += `<div class="card"><b>${esc(d.title)}</b> <span class="tag">تقديري</span><div class="dim">${d.evidence.map(esc).join(' · ')}</div><ul>${d.causes.map(c => `<li>${esc(c.t)} — ${Math.round(c.p * 100)}%</li>`).join('')}</ul><ol>${d.steps.map(x => `<li>${esc(x.t)}<div class="dim">القياس: ${esc(x.m)} · المتوقع: ${esc(x.e)}</div></li>`).join('')}</ol></div>`;
+    h += '<h2>تحليل الأعطال</h2>';
+    for (const d of diag.filter(d => !d.known).slice(0, 5)) h += analysisCard(d);
   }
   const photos = (s.photos || []).filter(p => safeImg(p.data));
   if (photos.length) h += '<h2>صور موثّقة</h2>' + photos.map(p => `<div class="card"><img src="${safeImg(p.data)}" style="max-width:100%;border-radius:10px"><div>${esc(p.note || '')}</div></div>`).join('');

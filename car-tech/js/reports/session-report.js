@@ -11,6 +11,7 @@ import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
 import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
+import { analysisCard } from './scan-report.js';
 import { PIDS } from '../protocol/obd.js';
 import { enhancedPidInfo, enhancedTag, profileFor, subText } from '../makes/index.js';
 
@@ -194,7 +195,7 @@ function buildSessionReport(r) {
   const FK = { bad: 'bad', warn: 'warn', info: '' };
   h += `<div class="card">${F.length ? `<h3>ما تقوله القراءات</h3><ul>${F.map(f => `<li class="${FK[f.kind] || ''}"><b>${esc(f.t)}</b>${AREA[f.area] ? ` <span class="tag">${esc(AREA[f.area][0])}</span>` : ''}<div class="dim">${esc(f.d)}</div></li>`).join('')}</ul>` : ''}
     ${flags.length ? `<h3>ملاحظات</h3><ul>${flags.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('')}</ul>` : !F.some(f => f.kind !== 'info') ? '<div class="ok">ما ظهرت ملاحظات خطيرة في القراءات المسجّلة.</div>' : ''}
-    ${items.some(it => !it.known) ? `<h3>أهم ما توصل له المحلّل</h3><ol>${items.filter(it => !it.known).slice(0, 4).map(it => `<li><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span><div class="dim">الأرجح: ${esc(AREA[it.causes[0]?.area]?.[0] || '')} — ${esc(it.causes[0]?.t || '')} (${Math.round((it.causes[0]?.p || 0) * 100)}%)</div></li>`).join('')}</ol>` : ''}</div>`;
+    ${items.some(it => !it.known) ? `<h3>أهم ما توصل له المحلّل</h3><ol>${items.filter(it => !it.known).slice(0, 4).map(it => `<li><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span><div class="dim">${it.state ? esc(it.state) + '. ' : ''}${it.causes[0] ? `ابدأ بهذا: ${esc(it.causes[0].t)} (${esc(AREA[it.causes[0].area]?.[0] || '')})` : 'ما نعرف سببه'}</div></li>`).join('')}</ol>` : ''}</div>`;
 
   h += coverageHtml(r, (r.scans || []).at(-1) || r.final, nameOf0x);
 
@@ -227,15 +228,8 @@ function buildSessionReport(r) {
   if (r.analysis?.items?.length) {
     h += '<h2>تحليل الأعطال (ميكانيك · كهرباء · برمجة)</h2>';
     for (const sc of r.analysis.shared || []) h += `<div class="card warn">سبب مشترك محتمل: <b>${esc(sc.t)}</b> — ${esc(sc.why)}</div>`;
-    for (const it of items) {
-      const tot = Object.values(it.areas || {}).reduce((a, b) => a + b, 0) || 1;
-      h += `<div class="card"><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span>${it.safety ? ' <span class="tag bad">سلامة</span>' : ''}
-        <div class="bar">${Object.entries(it.areas || {}).filter(([, x]) => x > 0.01).map(([a, x]) => `<i style="width:${Math.round(x / tot * 100)}%;background:${AREA[a][1]}"></i>`).join('')}</div>
-        <table><tr><th>السبب</th><th>الزاوية</th><th>الترجيح</th></tr>${it.causes.map(c => `<tr><td>${esc(c.t)}${c.why ? `<div class="dim">${esc(c.why)}</div>` : ''}</td><td>${esc(AREA[c.area]?.[0] || '')}</td><td>${Math.round(c.p * 100)}%</td></tr>`).join('')}</table>
-        ${(() => { const ev = [...new Set([...(it.evidence || []), ...catEvidence(r, it.codes)])]; return ev.length ? `<div class="dim" style="margin-top:6px">الأدلة: ${esc(ev.join(' · '))}</div>` : ''; })()}
-        ${it.path?.length ? `<div class="dim">الدائرة${it.loc ? ` (${esc(it.loc)})` : ''}: ${esc(it.path.map(p => p.pin && p.pin !== p.label ? `${p.label} = ${p.pin}` : p.label).join(' · '))}</div>` : ''}${it.tests?.length ? `<details><summary>خطوات الفحص على السيارة (${it.tests.length})</summary><ol class="dim">${it.tests.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`;
-    }
-    h += '<div class="dim">النسب ترجيحية؛ الحكم النهائي من الفحص على السيارة («ابدأ الفحص على السيارة» في محلّل الأعطال).</div>';
+    for (const it of items) h += analysisCard(it, catEvidence(r, it.codes));
+    h += '<div class="dim">الترتيب ترجيح؛ الحكم النهائي من الفحص على السيارة («ابدأ الفحص على السيارة» في محلّل الأعطال).</div>';
   }
   if (r.verdicts?.length) {
     h += '<h2>نتائج الفحص الموجّه على السيارة</h2>';

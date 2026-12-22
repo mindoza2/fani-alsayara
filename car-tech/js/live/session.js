@@ -10,7 +10,7 @@ import { app, snapshotScan, readSnapshot, noteProgram } from '../scan/core.js';
 import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
-import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
+import { analyze, analysisCtx, recorded, AREA } from '../analysis/analyst.js';
 import { enhancedFor, identifyModules, resetEnhanced, enhancedSupported, enhancedCoverage } from '../makes/index.js';
 import { computeStats, liveFindings } from '../analysis/session-findings.js';
 
@@ -175,8 +175,8 @@ function snapState(r) {
     r.final = { dtcs: snap.dtcs, ecus: snap.ecus, readiness: snap.readiness, freeze: snap.freeze, mode06: snap.mode06, mode06Error: snap.mode06Error, voltage: snap.voltage, live: snap.live, mode09: m09() };
     if (app.idents?.length) r.idents = app.idents;
     r.trims = app.trims?.() || r.trims || null;
-    const a = analyze(analysisCtx(app, vehDisplacement()));
-    r.analysis = { plat: a.plat?.title || null, mods: a.mods, shared: a.shared, items: a.items.map(it => ({ title: it.title, codes: it.codes, safety: !!it.safety, areas: it.areas, causes: it.causes.map(c => ({ area: c.area, t: c.t, p: c.p, why: c.why })), evidence: it.evidence, path: it.path, loc: it.loc, tests: it.tree.filter(n => n.k !== 'end').map(n => `${n.t}${n.expect ? ` — المتوقع: ${n.expect}` : ''}`) })) };
+    const a = analyze({ ...analysisCtx(app, vehDisplacement()), ...recorded(r, app) });
+    r.analysis = { plat: a.plat?.title || null, mods: a.mods, shared: a.shared, items: a.items.map(it => ({ title: it.title, codes: it.codes, safety: !!it.safety, now: it.now, state: it.state, unknown: !!it.unknown, links: it.links, elec: it.elec, causes: it.causes.map(c => ({ area: c.area, t: c.t, p: c.p, why: c.why })), evidence: it.evidence, path: it.path, loc: it.loc, tests: it.tree.filter(n => n.k !== 'end').map(n => `${n.t}${n.expect ? ` — المتوقع: ${n.expect}` : ''}`) })) };
     r.gmCount = enhancedSupported(); r.enhanced = enhancedCoverage(app.vehicle);
     r.cyl = vehCylinders();
     r.findings = liveFindings(r, computeStats(r));
@@ -222,6 +222,7 @@ export async function recoverOpen() {
   return n;
 }
 export function initSession() {
+  app.recorded = () => rec; // the analyst judges on the whole recording, not on the last samples only
   offs.push(bus.on('scan', onScan), bus.on('live', onLive), bus.on('volt', onVolt), bus.on('data', onData), bus.on('conn', onConn), bus.on('elmlog', onLog), bus.on('toast', onToast), bus.on('analyst', onVerdict),
     bus.on('voltsrc', d => { if (!rec || !d.frozen) return; rec.voltFrozen = true; ev('volt', `فولت القطعة ثابت على ${d.adapter.toFixed(1)}V ما يتغير، وكمبيوتر المكينة يقرا ${d.ecmMin.toFixed(2)}–${d.ecmMax.toFixed(2)}V — من الآن الفولت من كمبيوتر المكينة`, { kind: 'warn' }); }));
   const flush = () => { if (rec) save(true); };

@@ -271,7 +271,7 @@ export function moduleName(mod, lib, vehicle = {}) {
   if (hint) return { name: hint.name, conf: hint.conf || 'best', src: 'المكتبة المرجعية' };
   const sys = mod.ident?.[0xf197] || mod.ident?.['1A97'];
   if (sys) return { name: sys, conf: 'sure', src: 'اسم النظام كما أرسله الكمبيوتر' };
-  const byMaker = profileFor(vehicle).moduleName(mod.req, mod.ident?.[0xf187], mod.ident);
+  const byMaker = profileFor(vehicle).moduleName(mod.req, mod.ident?.[0xf187], mod.ident, vehicle);
   if (byMaker) return byMaker;
   if (mod.req >= 0x7e0 && mod.req <= 0x7e7) return { name: ['كمبيوتر المكينة (ECM)', 'كمبيوتر القير (TCM)'][mod.req - 0x7e0] || `كمبيوتر OBD #${mod.req - 0x7e0 + 1}`, conf: mod.req <= 0x7e1 ? 'best' : 'est', src: 'العنوان المعتاد في ISO 15765-4' };
   return { name: `كمبيوتر على العنوان 0x${hex3(mod.req)}`, conf: 'est', src: 'الاسم غير معروف — أضفه للمكتبة المرجعية' };

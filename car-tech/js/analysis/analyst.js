@@ -6,7 +6,10 @@
 // readings until it reaches the cause.
 import { describeDtc, ftbText, dtcStatusText } from './dtcdb.js';
 import { correlate, circuitFor, getCircuit } from './diag.js';
-import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/index.js';
+import { gmPlatform, gmCircuits, gmCircuitFor, gmElectric, MODULES, FUSES, profileFor } from '../makes/index.js';
+import { knowledgeOf, circuitGuess } from './knowledge.js';
+import { layerOf, linkFaults, rolesOf } from './links.js';
+import { sessionTrims, sessionLowVolt } from './session-findings.js';
 import { chargeRange } from '../protocol/obd.js';
 import { settings } from '../common/store.js';
 import { modsOf, knownReason } from '../vehicle/mods.js';
@@ -22,7 +25,7 @@ const S = {
   iat: { n: 'حساس حرارة الهواء', type: 'therm', pid: 0x0f, sheet: 'iat', unit: '°C' },
   map: { n: 'حساس ضغط المنيفولد MAP', type: 'v3', pid: 0x0b, sheet: 'map', unit: 'kPa', lo: 10, hi: 105 },
   tps: { n: 'حساس الثروتل', type: 'v3', pid: 0x11, sheet: 'tps', unit: '%', lo: 1, hi: 98 },
-  app: { n: 'حساس دعسة البنزين', type: 'v3', pid: 0x49, sheet: 'tps', unit: '%', lo: 1, hi: 98 },
+  app: { n: 'حساس دعسة البنزين', type: 'v3', pid: 0x49, sheet: null, unit: '%', lo: 1, hi: 98 },
   eop: { n: 'حساس ضغط الزيت', type: 'v3', pid: null, sheet: null },
   ftp: { n: 'حساس ضغط خزان الوقود', type: 'v3', pid: 0x32, sheet: 'evap', unit: 'Pa' },
   lvl: { n: 'حساس مستوى الوقود', type: 'v3', pid: 0x2f, sheet: null, unit: '%', lo: 1, hi: 99 },
@@ -77,7 +80,7 @@ export function classify(code) {
   if ([172, 175].includes(n)) return { s: 'mix', mode: 'rich' };
   if ([420, 421, 430, 431].includes(n)) return { s: 'cat', mode: 'cat', bank: n >= 430 ? 2 : 1 };
   if (n === 128 || n === 125) return { s: 'ect', mode: 'thermo' };
-  if ((n >= 10 && n <= 25)) return { s: 'vvt', mode: n >= 16 && n <= 19 ? 'corr' : [10, 20].includes(n) ? 'sol' : 'timing' };
+  if ((n >= 10 && n <= 25)) return { s: 'vvt', mode: n >= 16 && n <= 19 ? 'corr' : [10, 13, 20, 23].includes(n) ? 'sol' : 'timing' };
   if (n >= 3400 && n <= 3496) return { s: 'afm', mode: 'afm', cyl: n === 3400 ? null : Math.floor((n - 3401) / 8) + 1 };
   if ([560, 562, 563, 621, 622, 2500, 2501].includes(n)) return { s: 'chg', mode: n === 563 ? 'high' : [621, 622, 2500, 2501].includes(n) ? 'lterm' : 'low' };
   if ([641, 651, 697].includes(n) || code === 'P06A6') return { s: 'ref5', mode: 'ref' };
@@ -419,14 +422,22 @@ function netTpl(group, ctx, codes) {
   if (absK) ev.push('سيارتك فيها قاطع للـABS: لما يكون مفصول، الكمبيوترات الثانية تسجّل فقد اتصال مع كمبيوتر الفرامل');
   const m0 = MODULES.find(x => x.id === lost[0]);
   const fz = m0 ? m0.fuses.map(n => { const f = FUSES.find(z => z.n === n); return f ? `${f.name} ${n} (${f.a}A)` : n; }).join('، ') : '';
+  // it answers now, or the code is an old one: it lost power or contact for a moment, so a blown fuse or a dead computer is out
+  const back = lost.length ? lost.every(respond) : group.old;
+  const weak = cause('elec', m0 ? `كهرب ${m0.ar} يضعف لحظات: هبوط فولت، أو وصلة أو أرضي فيها مقاومة` : 'هبوط فولت لحظي: بطارية ضعيفة أو وقت التدوير', 0.5, 'الكمبيوتر يطفي لحظة ويرجع، والباقي يسجّل إنه ما يرد.');
+  const sw = p => absK ? [cause('mod', 'قاطع الـABS: ملامسه فيها مقاومة أو تفصل مع الاهتزاز', p, 'القاطع مركّب مكان الفيوز، وكل كهرب الفرامل يمر منه.')] : [];
   return {
-    evidence: ev, causes: pct([
-      ...(absK ? [cause('mod', 'قاطع الـABS مفصول — الكود متوقع وليس عطلًا', 0.7, 'الكمبيوتر المفصول عمدًا ما يرد، والباقي يسجّل فقده.')] : []),
-      cause('elec', m0 ? `تغذية أو أرضي ${m0.ar} (${fz || 'الفيوزات'})` : 'تغذية أو أرضي الكمبيوتر المفقود', lost.length === 1 ? 0.4 : 0.15, 'الكمبيوتر بدون كهرباء ما يرد على الشبكة.'),
+    evidence: ev, causes: pct(back ? [
+      weak, ...sw(0.4), ...(absK ? [cause('mod', 'القاطع كان مفصول وقتها', 0.3, 'وقتها الكود طبيعي ومو عطل.')] : []),
+      cause('elec', 'فيش الكمبيوتر أو سلك الشبكة يفصل مع الحركة', 0.2, 'اتصال ينقطع ويرجع.'),
+      cause('soft', 'كمبيوتر مبدّل أو مبرمج وما انعمل له إعداد مطابق', 0.05, 'بعد تبديل كمبيوتر أو برمجته.'),
+    ] : [
+      ...(absK ? [cause('mod', 'قاطع الـABS مفصول، والكود وقتها متوقع ومو عطل', 0.7, 'الكمبيوتر المفصول عمدًا ما يرد، والباقي يسجّل فقده.')] : []),
+      cause('elec', m0 ? `تغذية أو أرضي ${m0.ar} (${fz || 'الفيوزات'})` : 'تغذية أو أرضي الكمبيوتر المفقود', lost.length === 1 ? 0.4 : 0.2, 'الكمبيوتر بدون كهرب ما يرد على الشبكة.'),
       cause('elec', 'أسلاك الشبكة أو مقاومة الإنهاء أو فيش', lost.length > 1 ? 0.35 : 0.25, 'تماس أو قطع في زوج الشبكة يسكّت أكثر من كمبيوتر.'),
-      cause('elec', 'فولت البطارية هبط (تدوير/بطارية ضعيفة)', ctx.volt && ctx.volt < 12.2 ? 0.35 : 0.15, 'الكمبيوترات تفصل لحظيًا مع هبوط الفولت وتسجّل فقد اتصال.'),
-      cause('soft', 'كمبيوتر مبدّل أو مبرمج وما انعمل له إعداد/برمجة مطابقة', mods.swap || mods.tune ? 0.15 : 0.05, 'الكمبيوتر الجديد يحتاج برمجة بالرقم والإعدادات عشان يتعرّف عليه الباقي.'),
-      cause('elec', 'الكمبيوتر نفسه', 0.1, 'نادر بعد استبعاد الكهرباء.'),
+      { ...weak, p: ctx.lowVolt != null && ctx.lowVolt < 11.5 ? 0.9 : ctx.volt && ctx.volt < 12.2 ? 0.45 : 0.15 },
+      cause('soft', 'كمبيوتر مبدّل أو مبرمج وما انعمل له إعداد/برمجة مطابقة', mods.swap || mods.tune ? 0.12 : 0.05, 'الكمبيوتر الجديد يحتاج برمجة بالرقم والإعدادات عشان يتعرّف عليه الباقي.'),
+      cause('elec', 'الكمبيوتر نفسه', 0.1, 'نادر بعد استبعاد الكهرب.'),
     ]),
     tree: [
       ...(absK ? [N('k', 'ask', 'قاطع الـABS الحين مفصول؟', { opts: [['مفصول', 'ek'], ['موصول', 'a']] }), end('ek', 'mod', 'الكود سببه القاطع المفصول.', 'طبيعي مع القاطع. وصّله وامسح الأكواد لو تبي تتأكد.')] : []),
@@ -512,23 +523,9 @@ function wssTpl(code, ctx) {
   };
 }
 
-function genericTpl(code, ctx, sh) {
-  const d = describeDtc(code);
-  return {
-    evidence: [], causes: pct([
-      cause('elec', 'الفيش أو الأسلاك للقطعة المذكورة', 0.45, 'أغلب أكواد الدوائر سببها فيش أو سلك.'),
-      cause('elec', 'القطعة نفسها', 0.3, 'بعد التأكد من الأسلاك.'),
-      cause('mech', 'سبب ميكانيكي يأثر على القطعة', 0.1, 'حسب الكود.'),
-      cause('soft', 'برمجة الكمبيوتر', ctx.mods?.swap || ctx.mods?.tune ? 0.15 : 0.05, 'بعد السواب/التيون بعض الاختبارات تحتاج إطفاء أو تعديل.'),
-    ]),
-    tree: [
-      N('a', 'do', `ابدأ بالفحص البصري: فيش ${d.text} وأسلاكه.`, {}),
-      N('b', 'ask', 'لقيت فيش مفصول أو متآكل أو سلك مقطوع؟', { opts: [['نعم', 'e1'], ['لا', 'e2']] }),
-      end('e1', 'elec', 'فيش أو سلك.', 'صلّحه وامسح الكود.'),
-      end('e2', 'elec', 'افحص التغذية والأرضي والإشارة حسب المخطط.', sh ? 'افتح الرسم الكهربائي للدائرة وقِس كل سلك حسب القيم المتوقعة.' : 'راجع مخطط المصنّع لهذي الدائرة.'),
-    ],
-  };
-}
+// What the computer really tested, and the suspects in the order a technician checks them. The weight only keeps that order.
+const knownTpl = k => ({ causes: k.causes.map((c, i) => ({ ...c, p: 0.5 ** (i + 1) })), evidence: k.tested ? [`وش فحص الكمبيوتر: ${k.tested}`] : [], tree: stepsTree(k.steps || []), layer: k.layer, safety: k.safety });
+const UNKNOWN = { unknown: true, causes: [], tree: [], evidence: ['ما عندنا مصدر يشرح هالكود، فما نعطيك سبب من التخمين. ابحث عنه برقم الكود وموديل السيارة في دليل الصيانة.'] };
 
 function areaOf(t) {
   if (/برمج|معاير|تيون|calibration/.test(t)) return 'soft';
@@ -552,7 +549,9 @@ export function analyze(ctx) {
   const fam = correlate({ ...ctx, dtcs: (ctx.dtcs || []).filter(d => !own.has(d.code)) });
   const items = [];
   if (tpms.length) items.push(finish(tpmsTpl(tpms, X), X, null, kinds));
-  if (netMsg.length) items.push(finish(canmsgTpl(netMsg, X), X, null, kinds));
+  if (netMsg.length) items.push({ ...finish(canmsgTpl(netMsg, X), X, null, kinds), msg: true, layer: 'net' });
+  const by = {}; for (const d of ctx.dtcs || []) (by[d.code] ||= []).push(d);
+  const isOld = code => (by[code] || []).length > 0 && by[code].every(d => typeof d.status === 'number' ? !(d.status & 0x01) : d.kind === 'history');
   const sheetFor = code => plat ? gmCircuitFor(code) : circuitFor(code);
   const sameKey = code => { const c = classify(code); return c ? [c.s, c.mode, c.bank, c.sn, c.cyl].join('|') : null; };
   const seen = new Map();
@@ -562,6 +561,13 @@ export function analyze(ctx) {
     const code = g.codes[0];
     const c = code ? classify(code) : null;
     let r = null, sheetId = g.circuit || (code ? sheetFor(code) : null);
+    const info = code ? describeDtc(code) : {}, k = single ? knowledgeOf(code, info) : null;
+    if (single && (k || !c || info.lost)) {
+      const sd = c && S[c.s], sh = sheetOf(sheetId = (plat ? gmCircuitFor(code) : null) || sd?.sheet || sheetId, plat);
+      const r = info.lost ? netTpl({ codes: [code], evidence: [], old: isOld(code) }, X, codes) : k || circuitGuess(info) ? knownTpl(k || circuitGuess(info)) : UNKNOWN;
+      items.push(finish({ title: `${code}: ${info.text}`, codes: [code], sheet: sheetId, s: info.lost ? 'net' : c?.s, mode: c?.mode, link: info.link, ...r }, X, sh, kinds));
+      continue;
+    }
     if (c && single) {
       const sd = S[c.s];
       sheetId = (plat ? gmCircuitFor(code) : null) || sd?.sheet || sheetId;
@@ -575,8 +581,8 @@ export function analyze(ctx) {
       else if (c.s === 'afm') r = afmTpl({ evidence: [] }, X);
       else if (c.s === 'ecm') r = moduleTpl(code, c, X);
       else if (c.s === 'trans') r = transTpl(code, X);
-      if (!r) r = genericTpl(code, X, sh);
-      const it = finish({ title: r.title || `${code}: ${describeDtc(code).text}`, codes: [code], sheet: sheetId, ...r }, X, sh, kinds);
+      if (!r) r = circuitGuess(info) ? knownTpl(circuitGuess(info)) : UNKNOWN;
+      const it = finish({ title: r.title || `${code}: ${describeDtc(code).text}`, codes: [code], sheet: sheetId, s: c.s, mode: c.mode, ...r }, X, sh, kinds);
       items.push(it); const k = sameKey(code); if (k) seen.set(k, it);
       continue;
     }
@@ -585,28 +591,89 @@ export function analyze(ctx) {
     const sh = sheetOf(sheetId, plat);
     let causes = g.causes.map(x => ({ area: areaOf(x.t), t: x.t, p: x.p, why: '' }));
     let tree = null, extra = {};
-    if (c?.s === 'net') { const n = netTpl(g, X, codes); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
+    if (c?.s === 'net') { const n = netTpl({ ...g, old: g.codes.every(isOld) }, X, codes); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
     else if (c?.s === 'chg' || g.circuit === 'charging') { const n = chgTpl(c || { mode: 'low' }, X, g); causes = n.causes; tree = n.tree; }
     else if (c?.s === 'afm') { const n = afmTpl(g, X); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
     else if (c?.s === 'mis') tree = misTree(g, X);
     else if (c?.s === 'mix') tree = mixTree(g, X);
     else if (c?.s === 'cat') { const n = catAdj(g, X); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
     else if (c?.s === 'ect' && c.mode === 'thermo') { const n = thermTpl(S.ect, 'thermo', X, sh, code); causes = n.causes; tree = n.tree; }
-    else if (c?.s === 'vvt') { const n = solTpl('vvt', c, X, sh, codes); causes = n.causes; tree = n.tree; }
+    else if (c?.s === 'vvt') {
+      const n = knownTpl(knowledgeOf(g.codes.find(x => classify(x)?.mode === 'corr') || code)); causes = n.causes; tree = n.tree; extra.evidence = [...g.evidence, ...n.evidence];
+      if (mods.noVVT) causes = [cause('soft', 'المكينة المركّبة ما فيها توقيت كامات متغير، والبرمجة ما زالت تختبره', 1.5, 'لازم المبرمج يطفيه.'), ...causes];
+    }
     else if (c?.s === 'ref5') tree = ref5Tree(X, sh);
     else if (c?.s === 'srs') tree = srsTree(X);
     // programming causes that this car's modifications make likely
     if (c?.s === 'mix' && (mods.swap || mods.tune)) causes = pct([...causes, cause('soft', 'بيانات البخاخات أو جدول MAF في البرمجة ما تطابق المكينة المركّبة', 0.25, 'بعد السواب: بخاخات المكينة الجديدة وحجمها يحتاجون معايرة مطابقة، وإلا يصحح الكمبيوتر الخلطة بشكل دائم.')]);
     if (c?.s === 'mis' && mods.tune) causes = pct([...causes, cause('soft', 'توقيت الشرارة أو الخلطة في التيون', 0.12, 'تقديم زائد في التيون يسبب طرق واحتراق ناقص تحت الحِمل.')]);
-    items.push(finish({ title: g.title, codes: g.codes, sheet: sheetId, safety: g.safety, early: g.early, causes: pct(causes), evidence: [...(extra.evidence || g.evidence)], steps: g.steps, tree }, X, sh, kinds));
+    items.push(finish({ title: g.title, codes: g.codes, sheet: sheetId, s: c?.s || (g.circuit === 'charging' ? 'chg' : undefined), mode: c?.mode, safety: g.safety, early: g.early, causes: pct(causes), evidence: [...(extra.evidence || g.evidence)], steps: g.steps, tree }, X, sh, kinds));
   }
+  // codes that are normal on this car (its modifications, or its owner said so) never lead, explain or get explained
+  for (const it of items) {
+    const why = it.codes.map(c => knownReason(v, c)); it.known = why.length && why.every(Boolean) ? why[0] : null;
+    Object.assign(it, { links: [], roles: rolesOf(it) }, stateOf(it, X, by, isOld));
+    if (X.lowVolt != null && (['net', 'chg'].includes(it.s) || it.msg || it.link === 'power' || it.layer === 'ecm')) it.evidence.push(`أقل فولت وصل كمبيوتر المكينة والمكينة شغالة: ${X.lowVolt.toFixed(1)} فولت${X.lowVolt < 11.5 ? '. نازل واجد، والكمبيوترات تفصل على هالفولت' : '، يعني ما صار هبوط كبير وقت التسجيل'}`);
+    addBulletins(it, profileFor(v).bulletins(v));
+    if (it.now === false) notNow(it);
+  }
+  const linked = linkFaults(items, X, profileFor(v).gates);
+  for (const it of linked) { it.top = it.causes[0]; it.elec = electricOf(it, X, sheetOf); }
   // causes shared by several faults: the same fuse, ground or 5V reference
-  const shared = sharedCauses(items, X);
-  // codes that are normal on this car (its modifications, or its owner said so) never lead
-  for (const it of items) { const why = it.codes.map(c => knownReason(v, c)); it.known = why.length && why.every(Boolean) ? why[0] : null; }
-  items.sort((a, b) => !!a.known - !!b.known || (b.safety ? 1 : 0) - (a.safety ? 1 : 0) || b.score - a.score);
-  return { items, shared, plat, mods, codes };
+  const shared = sharedCauses(linked, X);
+  const rank = it => (it.known ? 100 : 0) + (it.unknown ? 40 : 0) + (it.now === false ? 20 : 0) - (it.safety ? 15 : 0) + layerOf(it);
+  linked.sort((a, b) => rank(a) - rank(b) || b.score - a.score);
+  return { items: linked, shared, plat, mods, codes };
 }
+// Is the fault there now? From the code's own status, the computer that answers again, and the live reading.
+function stateOf(it, X, by, isOld) {
+  const ds = it.codes.flatMap(c => by[c] || []);
+  if (!ds.length) return { now: null, state: '' };
+  const no = why => ({ now: false, state: `مو حاصل الحين: ${why}` });
+  if (ds.some(d => typeof d.status === 'number' && d.status & 0x01)) return { now: true, state: 'حاصل الحين: الكمبيوتر يقول إن الفحص راسب' };
+  if (it.codes.every(isOld)) return no('الكود قديم ومحفوظ في الذاكرة');
+  const lost = lostMods(it.codes), up = id => (X.ecus || []).some(e => !e.ghost && !['unreach', 'noresp'].includes(e.status) && MODULES.find(m => m.id === id)?.match.test(e.name || ''));
+  if (it.s === 'net' && lost.length && lost.every(up)) return no('الكمبيوتر المفقود يرد');
+  const t = X.trims, sd = S[it.s], v = live(X, sd?.pid), ok = x => x == null || Math.abs(x) <= 8;
+  if (it.s === 'mix' && t && [t.idle1, t.idle2, t.cruise1, t.cruise2, t.all1, t.all2].every(ok)) {
+    if (t.cruise1 != null) return no(`تعديل الوقود سليم على الخمول والسير (بنك1 ${fix1(t.all1)}%${t.all2 != null && t.hasBank2 ? `، بنك2 ${fix1(t.all2)}%` : ''})`);
+    it.evidence.push('تعديل الوقود سليم على الخمول، بس السير ما انقاس. سوق 10 دقايق والتسجيل شغال قبل ما تحكم');
+  }
+  if (['low', 'high', 'circ'].includes(it.mode) && v != null && (sd.type === 'therm' ? v > -35 && v < 125 : sd.type === 'v3' && v > sd.lo && v < sd.hi)) return no(`القراءة الحية منطقية (${fix1(v)} ${sd.unit})`);
+  return { now: null, state: '' };
+}
+// An old fault: do not buy a part. A contact that opens for a moment comes first when the fault is electrical.
+function notNow(it) {
+  if (it.causes[0]?.area === 'elec' && it.s !== 'net' && !it.msg && it.s !== 'chg') it.causes = [cause('elec', 'وصلة تفصل لحظات: فيش مرتخي أو سلك يتحرك أو أرضي ضعيف', it.causes[0].p + 0.1, 'العطل راح لحاله، والقطعة الخربانة عادة ما ترجع سليمة.'), ...it.causes];
+  const first = it.tree[0]?.id;
+  it.tree = [N('now', 'ask', 'لا تبدّل شي الحين. امسح الكود وسوق يومين مثل عادتك، ثم اقرأ الأكواد. رجع؟', { opts: [['ما رجع', 'gone'], ['رجع', first || 'back']] }), end('gone', 'elec', 'كان لحظي وراح.', 'ما يحتاج تبديل. إذا رجع بعدين، سجّل وقته: تشغيل، مطبات، أنوار ومكيف، أو فرملة.'),
+    ...(first ? it.tree : [end('back', 'elec', 'العطل يرجع.', 'ابدأ بأول سبب في القائمة.')])];
+}
+function addBulletins(it, list) {
+  const b = it.known ? null : list.find(x => it.codes.some(c => x.re.test(c)));
+  if (!b || !it.causes.length) return;
+  it.causes = [it.causes[0], cause(b.area, b.t, it.causes[0].p * 0.95, `نشرة المصنع ${b.id} لنفس الموديل والسنة.`), ...it.causes.slice(1)];
+}
+// The electricity behind this fault: what feeds it, what each point must read, and what shares its fuse or ground.
+function electricOf(it, X, sheetOf) {
+  if (it.codes.some(c => /^B00/.test(c))) return { rows: [{ k: 'تحذير', t: 'دوائر الوسائد ما تنقاس بالملتيميتر أبدًا', want: 'افصل سالب البطارية وانتظر دقيقتين قبل ما تلمس أي فيش أصفر' }], shares: [] };
+  const cs = it.codes.map(c => classify(c)), cyl = cs.find(c => c?.cyl && c.s !== 'afm')?.cyl || null, o = cs.find(c => c?.s === 'o2');
+  let e = { rows: [], shares: [] };
+  if (X.plat) e = gmElectric({ codes: it.codes, sheetId: it.sheet, sheet: id => sheetOf(id, X.plat), cyl: X.plat.v6 ? null : cyl, o2: o ? `B${o.bank}S${o.sn}` : null, mods: lostMods(it.codes) });
+  else for (const w of sheetOf(it.sheet, null)?.wires || []) if (w.expect && !w.quiet) e.rows.push({ k: { 'b+': 'تغذية', gnd: 'أرضي', ref5: '5 فولت', can: 'شبكة' }[w.role] || 'سلك', t: w.label, want: w.expect });
+  if (X.mods.absKill && lostMods(it.codes).includes('EBCM')) e.rows.unshift({ k: 'سويتش', t: 'بين طرفي قاطع الـABS وهو موصول والفرامل شغالة', want: 'فرق أقل من 0.3 فولت' });
+  // no drawing for this part: the values that hold in any car
+  if (!e.rows.length && it.causes.some(c => c.area === 'elec')) e.rows = GENERAL;
+  if (e.rows.length && X.plat && X.mods.swap) e.note = 'الأسلاك من مخطط المصنع والمكينة مركّبة: طابق لون السلك قبل ما تقيس.';
+  return e;
+}
+const GENERAL = [
+  { k: 'تغذية', t: 'سلك التغذية عند فيش القطعة، والقطعة شغالة', want: 'نفس فولت البطارية (الفرق أقل من 0.5 فولت)، أو بين 4.8 و5.2 للحساسات' },
+  { k: 'سلك', t: 'سلك الإشارة أو الأمر من الفيش للكمبيوتر، والبطارية مفصولة', want: 'قريب من صفر أوم، وما يلامس الأرضي' },
+  { k: 'أرضي', t: 'أرضي القطعة إلى سالب البطارية، والقطعة شغالة', want: 'فرق أقل من 0.1 فولت' },
+];
+// The place of a suspect in the order of work. An order, not a percentage: nobody measured a percentage.
+export const orderOf = (i, n) => (i === 0 ? 'ابدأ بهذا' : i === n - 1 && n > 2 ? 'آخر شي' : 'بعده');
 // a cause that blames a swap or a tune is shown only on a car that has one (a stock car got «سواب/تيون» before)
 const SWAP_TUNE = /سواب|تيون|المركّب|المكينة المركبة/;
 function finish(it, X, sh, kinds) {
@@ -807,7 +874,7 @@ function sharedCauses(items, X) {
   if (!X.plat) return out;
   const fuseUse = {};
   const add = (key, it) => { (fuseUse[key] ||= new Set()).add(it.codes.join('/')); };
-  for (const it of items) for (const p of it.path) for (const f of FUSES) if (p.pin && new RegExp(`\\b${f.name.replace(/[/-]/g, '.')}\\b`).test(p.pin)) add(`${f.name} ${f.n} (${f.a}A)`, it);
+  for (const it of items) for (const r of it.elec.rows) for (const f of FUSES) if (r.k === 'فيوز' && !f.n.startsWith('IP') && r.t.startsWith(`${f.name} رقم ${f.n} `)) add(`${f.name} ${f.n} (${f.a}A)`, it);
   for (const [k, set] of Object.entries(fuseUse)) if (set.size > 1) out.push({ t: `فيوز ${k}`, codes: [...set], why: 'أكثر من عطل دائرته تمر على نفس الفيوز — افحصه قبل أي شي.' });
   const lowIn = items.filter(it => it.codes.some(c => classify(c)?.mode === 'low' && ['map', 'tps', 'app', 'eop', 'ftp'].includes(classify(c)?.s)));
   if (lowIn.length > 1) out.push({ t: 'مرجع 5V المشترك', codes: lowIn.flatMap(i => i.codes), why: 'أكثر من حساس «دخل منخفض» معًا — غالبًا المرجع المشترك وليس حساسات متعددة.' });
@@ -817,10 +884,12 @@ function sharedCauses(items, X) {
   return out;
 }
 
+// What the recording adds: the whole drive's fuel trims (else the last samples) and the lowest supply voltage.
+export const recorded = (rec, app) => ({ trims: (rec && sessionTrims(rec)) || app.trims(), lowVolt: rec ? sessionLowVolt(rec) : null });
 // Everything the analyst needs, taken from the app state.
 export function analysisCtx(app, displacement = null) {
   return {
-    dtcs: app.allDtcs(), live: app.liveValues(), volt: app.conn.voltage, running: app.running(), trims: app.trims(),
+    dtcs: app.allDtcs(), live: app.liveValues(), volt: app.conn.voltage, running: app.running(), ...recorded(app.recorded?.(), app),
     mode06: app.mode06?.map ? [...app.mode06.map.values()].flat() : [], displacement: displacement ?? app.vehicle?.displacement ?? null,
     charge: chargeRange(app.vehicle), cylinders: app.cylinders?.() || null, freeze: [...(app.freeze?.values?.() || [])], ecus: [...app.ecus.values()], vehicle: app.vehicle,
     platOverride: settings().wiringPlat || 'auto',
@@ -835,9 +904,12 @@ export function analysisText(a) {
   if (ml.length || m.notes) L.push(`تعديلات السيارة: ${ml.join('، ')}${m.notes ? ' — ' + m.notes : ''}`);
   for (const it of a.items.slice(0, 6)) {
     L.push(`• ${it.known ? `(كود معروف وطبيعي في هالسيارة: ${it.known}) ` : ''}${it.title} [${it.codes.join(' ')}]`);
-    L.push('  أسباب مرجّحة: ' + it.causes.slice(0, 4).map(c => `${AREA[c.area][0]}: ${c.t} ${Math.round(c.p * 100)}%`).join(' | '));
+    L.push('  الأسباب بالترتيب: ' + (it.unknown ? 'ما نعرف' : it.causes.slice(0, 4).map((c, i, l) => `${orderOf(i, l.length)}: ${c.t} (${AREA[c.area][0]})`).join(' | ')));
+    if (it.state) L.push('  الحالة: ' + it.state);
+    for (const l of it.links) L.push(`  مرتبط به: ${l.codes.join(' ')} — ${l.why}`);
+    if (it.elec?.rows.length) L.push('  الكهرب: ' + it.elec.rows.slice(0, 8).map(r => `${r.k} ${r.t} = ${r.want}`).join(' | '));
     if (it.evidence.length) L.push('  أدلة: ' + it.evidence.slice(0, 4).join(' | '));
-    if (it.path.length) L.push('  الدائرة: ' + it.path.slice(0, 6).map(p => `${p.label}${p.pin ? ' = ' + p.pin : ''}`).join(' | '));
+    if (!it.elec?.rows.length && it.path.length) L.push('  الدائرة: ' + it.path.slice(0, 6).map(p => `${p.label}${p.pin ? ' = ' + p.pin : ''}`).join(' | '));
   }
   for (const sc of a.shared || []) L.push(`سبب مشترك محتمل: ${sc.t} — ${sc.why} (${sc.codes.join(' ')})`);
   return L.join('\n');

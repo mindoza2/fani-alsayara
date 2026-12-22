@@ -13,7 +13,7 @@ import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/ob
 import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';
 import { netmapSvg, NODE_COLORS, pidGauge, updatePidGauge } from './widgets.js';
 import { bleSupport, BLE_REFERENCE } from '../hw/transport.js';
-import { correlate } from '../analysis/diag.js';
+import { analyze, analysisCtx, orderOf } from '../analysis/analyst.js';
 import { store, settings } from '../common/store.js';
 import { go, speak, canSpeak } from './nav.js';
 import { PROTOCOLS } from '../hw/elm.js';
@@ -90,7 +90,7 @@ export function dashboard(c) {
     const ecus = [...app.ecus.values()].filter(e => !e.ghost && e.status !== 'unreach');
     // a code both stored and permanent is one fault, as in the verdict above
     const codes = [...new Set(dt.map(d => d.code))], known = codes.filter(c => knownReason(v, c)).length, faults = codes.length - known;
-    const top = correlate({ dtcs: dt.filter(d => !knownReason(v, d.code)), live: app.liveValues(), trims: app.trims(), volt: app.conn.voltage, running: app.running(), displacement: vehDisplacement(), charge: app.ctx().charge })[0];
+    const top = analyze(analysisCtx(app, vehDisplacement())).items.find(it => !it.known);
     c.innerHTML = `
     ${connected() ? '' : connectCta()}
     ${connected() || app.lastScan ? verdictHtml([...app.ecus.values()], rd, rs) : ''}
@@ -114,9 +114,10 @@ export function dashboard(c) {
 
       <div class="card span2"><div class="card-head"><h2>قراءات سريعة</h2><span class="sp"></span><a class="btn sm ghost" href="#/live">كل البيانات الحية</a></div><div class="gauges" id="dGauges">${connected() ? '' : '<div class="empty">تظهر العدّادات بعد الاتصال</div>'}</div></div>
       <div class="card span2"><div class="card-head"><h2>الترجيح الحالي</h2><span class="sp"></span><a class="btn sm ghost" href="#/diag">التشخيص الموجّه</a></div>
-        ${top ? `<div class="dtc-title" style="font-size:16px">${esc(top.title)}</div><div class="small muted" style="margin:6px 0">${top.evidence.map(esc).join(' · ')}</div>
-        ${top.causes.slice(0, 3).map(x => `<div class="row small" style="margin:5px 0"><span style="flex:1">${esc(x.t)}</span><div class="bar" style="width:110px"><i style="width:${Math.round(x.p * 100)}%"></i></div><span class="num" style="width:38px">${Math.round(x.p * 100)}%</span></div>`).join('')}
-        <div style="margin-top:6px">${conf('est')} <span class="small dim">ترجيح من محرّك ربط الأعطال</span></div>`
+        ${top ? `<div class="dtc-title" style="font-size:16px">${esc(top.title)}</div>${top.state ? `<div class="small ${top.now ? 'err-t' : 'ok-t'}" style="margin:6px 0">${esc(top.state)}</div>` : ''}<div class="small muted" style="margin:6px 0">${top.evidence.slice(0, 3).map(esc).join(' · ')}</div>
+        ${top.unknown ? '<div class="small">ما نعرف سبب هالكود.</div>' : top.causes.slice(0, 3).map((x, i) => `<div class="small" style="margin:5px 0"><b>${orderOf(i, top.causes.length)}:</b> ${esc(x.t)}</div>`).join('')}
+        ${(r => r ? `<div class="small dim" style="margin:5px 0">الكهرب: ${esc(r.k)} ${esc(r.t)}</div>` : '')(top.elec.rows.find(r => r.k === 'فيوز') || top.elec.rows[0])}
+        <div style="margin-top:6px">${conf('est')} <span class="small dim">نفس حكم محلّل الأعطال</span></div>`
         : `<div class="empty">${app.lastScan ? 'لا توجد أعطال أو مؤشرات تستدعي التشخيص 👍' : 'شغّل الفحص الشامل ليظهر الترجيح هنا'}</div>`}</div>
 
       <div class="card span2"><div class="card-head"><h2>خريطة الشبكة</h2><span class="sp"></span><a class="btn sm ghost" href="#/map">فتح</a></div>

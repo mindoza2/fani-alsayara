@@ -6,7 +6,7 @@ import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, hex3
 import { app, requireConn, snapshotScan, loadLibrary, exclusive } from '../scan/core.js';
 import { combineReadiness, readinessStats, chargeRange } from '../protocol/obd.js';
 import { describeDtc } from '../analysis/dtcdb.js';
-import { correlate } from '../analysis/diag.js';
+import { analyze } from '../analysis/analyst.js';
 import { SIDS, STD_DIDS, nrcText } from '../protocol/uds.js';
 import { store, settings, saveSettings } from '../common/store.js';
 import { parseLufiIni } from '../protocol/lufi.js';
@@ -244,7 +244,7 @@ export async function reportsView(c) {
       <div class="card spanall"><h2>سجل الفحوصات (محفوظ على هذا الجهاز)</h2>${scans.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th></th><th>التاريخ</th><th>السيارة</th><th>الأعطال</th><th>الكمبيوترات</th><th></th></tr></thead><tbody>${scans.map(s => `<tr><td><input type="checkbox" data-pick="${esc(s.id)}" ${pick.includes(s.id) ? 'checked' : ''}></td><td>${fmtDate(s.t)}${s.demo ? ' <span class="badge vi">تجريبي</span>' : ''}</td><td>${esc([s.vehicle?.make, s.vehicle?.year].filter(Boolean).join(' ') || '—')} <span class="mono small dim">${esc(s.vehicle?.vin || '')}</span></td><td>${s.dtcs?.length ? `<span class="badge err">${s.dtcs.length}</span> <span class="small mono">${esc(s.dtcs.map(d => d.code).slice(0, 6).join(' '))}</span>` : '<span class="badge ok">0</span>'}</td><td class="num">${s.ecus?.length || 0}</td><td><button class="btn sm" data-rep="${esc(s.id)}">تقرير</button> <button class="btn sm ghost" data-del="${esc(s.id)}">حذف</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">لا توجد فحوصات محفوظة بعد. كل «فحص شامل» يُحفظ هنا تلقائيًا.</div>'}
       ${store.persistent ? '' : '<div class="warn" style="margin-top:8px">المتصفح يمنع التخزين الدائم (ربما وضع التصفح الخاص): السجل محفوظ لهذه الجلسة فقط.</div>'}
       <div class="small dim" style="margin-top:8px">المرحلة الأولى: التخزين محلي لكل جهاز. المزامنة بين الأجهزة غير متوفرة بعد — يمكنك نقل البيانات بتصدير نسخة احتياطية من الإعدادات.</div></div></div>`;
-    const make = async (rec) => { if ($('#rPh', c)?.checked) rec = { ...rec, photos: photos.filter(p => safeImg(p.data) && (!rec.vehicle?.vin || !p.vin || p.vin === rec.vehicle.vin)) }; return scanReportHtml(rec, correlate({ dtcs: rec.dtcs || [], live: rec.live || {}, trims: null, volt: rec.voltage, mode06: (rec.mode06 || []).flatMap(m => m.rows || []), charge: chargeRange(rec.vehicle) })); };
+    const make = async (rec) => { if ($('#rPh', c)?.checked) rec = { ...rec, photos: photos.filter(p => safeImg(p.data) && (!rec.vehicle?.vin || !p.vin || p.vin === rec.vehicle.vin)) }; return scanReportHtml(rec, analyze({ vehicle: rec.vehicle, ecus: rec.ecus || [], freeze: rec.freeze || [], dtcs: rec.dtcs || [], live: rec.live || {}, trims: null, volt: rec.voltage, mode06: (rec.mode06 || []).flatMap(m => m.rows || []), charge: chargeRange(rec.vehicle) }).items); };
     const cur = () => app.lastScan && app.lastScan.ecus ? { ...snapshotScan(), t: app.lastScan.t } : snapshotScan();
     const sName = x => `car-session-${new Date(x.t).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;
     $$('[data-sview]', c).forEach(b => b.onclick = async () => { const x = await store.get('sessions', b.dataset.sview); if (!x) return draw(); const html = sessionReportHtml(x); openReport(html, () => shareFile(sName(x), html)); });
