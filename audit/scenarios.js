@@ -95,9 +95,12 @@ const VP = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width
   });
 
   await T('leaving the live page stops polling', async () => {
-    await go('live'); await page.waitForTimeout(1200); await go('settings'); await page.waitForTimeout(1200);
-    const r = await ev(`(async () => { ${C} return { running: m.liveRunning() }; })()`);
-    return { ok: !r.running, ...r };
+    await go('live'); await page.waitForTimeout(1200);
+    await ev(`import('/car-tech/js/live/poll.js').then(l => { window.pageLoop = l.liveToken(); return !!window.pageLoop; })`);
+    await go('settings'); await page.waitForTimeout(1200);
+    // the page's own loop ends; only the session recorder may go on reading, with a loop of its own
+    const r = await ev(`(async () => { const l = await import('/car-tech/js/live/poll.js'), s = await import('/car-tech/js/live/session.js'); return { had: !!window.pageLoop, pageStopped: !!window.pageLoop?.stop, other: l.liveToken() !== window.pageLoop, running: l.liveRunning(), recording: !!s.session.rec }; })()`);
+    return { ok: r.had && r.pageStopped && r.other && (!r.running || r.recording), ...r };
   });
 
   await T('live page opened before connecting starts after connecting, and stops on leave', async () => {

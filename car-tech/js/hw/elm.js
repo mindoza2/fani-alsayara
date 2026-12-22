@@ -17,6 +17,20 @@ export const NRC = {
   0x81: 'دوران المكينة مرتفع', 0x82: 'دوران المكينة منخفض', 0x83: 'المكينة تعمل', 0x84: 'المكينة لا تعمل', 0x88: 'السرعة مرتفعة', 0x8f: 'الفرامل غير مضغوطة', 0x92: 'الفولت مرتفع', 0x93: 'الفولت منخفض',
 };
 
+// One printed CAN line → {id, data}, or null when the adapter damaged it (a lost digit shifts every byte after it).
+// With spaces on, every byte is exactly two digits; an adapter that ignores ATS1 prints none at all.
+const LINE11 = /^[0-9A-F]{3}(?: [0-9A-F]{2}){1,8}$/i, LINE29 = /^(?:[0-9A-F]{8}|[0-9A-F]{2}(?: [0-9A-F]{2}){3})(?: [0-9A-F]{2}){1,8}$/i;
+export function canFrame(line, is29) {
+  // some clones print one stray character after a full 8-byte frame; it is not the car's
+  if (!is29) line = line.replace(/^(.{3}(?: [0-9A-F]{2}){8}) .$/i, '$1');
+  if (/\s/.test(line) && !(is29 ? LINE29 : LINE11).test(line)) return null;
+  const c = line.replace(/\s/g, ''), hl = is29 ? 8 : 3, n = c.length - hl;
+  if (!/^[0-9A-F]+$/i.test(c) || n < 2 || n > 16 || n % 2) return null;
+  return { id: c.slice(0, hl), data: c.slice(hl).match(/../g).map(x => parseInt(x, 16)) };
+}
+// Requests that change nothing in the car: only these may be repeated after a damaged answer.
+const READ_SIDS = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0a, 0x18, 0x19, 0x1a, 0x21, 0x22, 0x3e]);
+
 export class Elm {
   constructor(transport) {
     this.t = transport;
@@ -186,13 +200,16 @@ export class Elm {
   // Returns {ok, error, msgs:[{ecu, bytes, neg?}], byEcu: Map}
   async request(hex, timeout = 4000) {
     const cmd = hex.replace(/\s+/g, '').toUpperCase();
-    const raw = await this.send(cmd, timeout);
-    return this.parse(raw, cmd);
+    let r = this.parse(await this.send(cmd, timeout), cmd);
+    if (r.garbled && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) r = this.parse(await this.send(cmd, timeout), cmd);
+    return r;
   }
   parse(raw, cmd) {
     const lines = this.lines(raw, cmd);
     const out = { ok: false, error: null, msgs: [], byEcu: new Map(), raw: lines.join(' | ') };
     const asm = new Map();
+    // a damaged line is dropped with the message it belongs to: no reading is better than a wrong one
+    const bad = hdr => { asm.delete(hdr); out.garbled = true; out.error ||= 'رد مشوّه من القطعة — أعد المحاولة'; };
     for (let line of lines) {
       if (/^SEARCHING|^BUS INIT|^OK$|^ELM/i.test(line)) continue;
       if (/TIMEOUT|WRITEFAIL/.test(line)) { out.error = 'لا رد من القطعة (انتهت المهلة)'; continue; }
@@ -200,29 +217,29 @@ export class Elm {
       if (er) { out.error = er; continue; }
       if (!/^[0-9A-F ]+$/i.test(line)) continue;
       let hdr = '?', data;
-      const compact = line.replace(/\s/g, '');
       if (this.headers && this.isCan) {
-        const hl = this.is29 ? 8 : 3;
-        hdr = compact.slice(0, hl);
-        data = (compact.slice(hl).match(/../g) || []).map(x => parseInt(x, 16));
-        if (this.is29) hdr = hdr.slice(6); // source address
+        const f = canFrame(line, this.is29);
+        if (!f) { bad(this.is29 ? line.replace(/\s/g, '').slice(6, 8) : line.slice(0, 3)); continue; }
+        hdr = this.is29 ? f.id.slice(6) : f.id; data = f.data; // 29-bit: the source address
         // ISO-TP
-        const pci = data[0], type = pci >> 4;
+        // a frame is printed either whole (8 bytes) or cut to its content; any other length lost bytes on the way
+        const pci = data[0], type = pci >> 4, whole = n => data.length === 8 || data.length === n + 1;
         let st = asm.get(hdr);
-        if (type === 0) { const n = pci & 15; this._push(out, hdr, data.slice(1, 1 + n)); }
-        else if (type === 1) { asm.set(hdr, { len: ((pci & 15) << 8) | data[1], buf: data.slice(2), sn: 1 }); }
+        if (type === 0) { const n = pci & 15; if (!n || n > data.length - 1 || !whole(n)) { bad(hdr); continue; } this._push(out, hdr, data.slice(1, 1 + n)); }
+        else if (type === 1) { if (data.length !== 8) { bad(hdr); continue; } asm.set(hdr, { len: ((pci & 15) << 8) | data[1], buf: data.slice(2), sn: 1 }); }
         else if (type === 2 && st) {
           // frames out of order (a lost frame) make the message unusable: drop it instead of gluing wrong bytes
           if ((pci & 15) !== st.sn) { asm.delete(hdr); out.error ||= 'رد ناقص من الكمبيوتر (إطار ضائع) — أعد المحاولة'; continue; }
+          if (!whole(st.len - st.buf.length)) { bad(hdr); continue; }
           st.sn = (st.sn + 1) & 15; st.buf.push(...data.slice(1));
           if (st.buf.length >= st.len) { this._push(out, hdr, st.buf.slice(0, st.len)); asm.delete(hdr); }
         }
       } else if (this.headers && !this.isCan) {
-        const b = (compact.match(/../g) || []).map(x => parseInt(x, 16));
+        const b = (line.replace(/\s/g, '').match(/../g) || []).map(x => parseInt(x, 16));
         hdr = hex2(b[2] ?? 0); data = b.slice(3, -1);
         this._push(out, hdr, data);
       } else {
-        data = (compact.match(/../g) || []).map(x => parseInt(x, 16));
+        data = (line.replace(/\s/g, '').match(/../g) || []).map(x => parseInt(x, 16));
         this._push(out, hdr, data);
       }
     }

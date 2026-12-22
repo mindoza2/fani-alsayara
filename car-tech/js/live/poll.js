@@ -12,8 +12,6 @@ export function startLive({ fast = [], slow = [], onTick = () => {}, rateMs = 0 
   stopLive();
   const token = { stop: false };
   liveRun = token;
-  // while a session is being recorded, every poll also reads the car's other values now and then
-  const all = [...new Set([...fast, ...slow, ...(app.liveExtra?.() || [])])];
   (async () => {
     let n = 0;
     while (!token.stop) {
@@ -21,7 +19,9 @@ export function startLive({ fast = [], slow = [], onTick = () => {}, rateMs = 0 
       if (st === 'off' || st === 'err') break;
       if (!app.conn.ready || app.busy) { await sleep(400); continue; }
       const t0 = Date.now();
-      const pids = n % 5 === 0 ? all : fast;
+      // while a session is being recorded, every fifth poll also reads the car's other values. Asked for each time:
+      // the recorder may start (or stop) while this loop is already running.
+      const pids = n % 5 === 0 ? [...new Set([...fast, ...slow, ...(app.liveExtra?.() || [])])] : fast;
       const tick = (async () => {
         if (app.conn.elm?.dirty) await app.conn.elm.restoreState();
         const r = await app.obd.readPids(pids);

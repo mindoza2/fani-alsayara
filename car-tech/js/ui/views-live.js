@@ -82,7 +82,7 @@ export function liveView(c) {
       <select id="lAdd" style="width:auto"><option value="">+ إضافة عدّاد</option>${sup.filter(p => !gaugePids.includes(p) && PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select>
       ${recBtn()}</div><div id="lRecHint">${recHint()}</div></div>
     <div class="gauges" id="lG"></div>
-    <div class="grid g2" style="margin-top:16px">
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:16px">
       <div class="card"><div class="card-head"><h2>الرسم البياني</h2><span class="sp"></span><select id="lChart" style="width:auto"><option value="">+ قيمة للرسم</option>${sup.filter(p => PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select></div>
         <div class="row wrap" id="lChips" style="gap:6px;margin-bottom:6px">${chartPids.map((p, i) => `<span class="badge" style="color:${COLORS[i]};border-color:${COLORS[i]}">${esc(pidName(p))} <a href="#" data-rm="${p}" style="color:inherit">✕</a></span>`).join('')}</div>
         <div class="chart-box"><canvas id="lCv"></canvas></div></div>

@@ -99,8 +99,8 @@ export class ModuleLayer {
     }
     return id;
   }
-  // DTCs from one module: UDS 19 02, then KWP 18. Returns {proto, dtcs:[{code,status,kind}], error}
-  async readDtcs(mod) {
+  // DTCs from one module: UDS 19 02, then KWP 18, then the maker's own request. Returns {proto, dtcs:[{code,status,kind}], error}
+  async readDtcs(mod, vehicle) {
     await this._to(mod);
     let { m } = await this._req(mod, '1902FF', 4000);
     if (!m) ({ m } = await this._slowReq(mod, '1902FF', 4000));
@@ -129,15 +129,17 @@ export class ModuleLayer {
       return { proto: 'KWP2000', dtcs: out };
     }
     const kwpErr = m?.neg ? m.nrc : null;
+    const own = profileFor(vehicle).readDtcs;
+    if (own) return own(this.elm, mod);
     // both standard requests answered "service not supported": the module speaks the maker's own diagnostic set
-    if (udsErr === 0x11 && (kwpErr === 0x11 || kwpErr == null)) return { proto: null, dtcs: [], error: 'الكمبيوتر يرد لكنه رفض أوامر قراءة الأعطال القياسية (UDS 19 و KWP 18: «الخدمة غير مدعومة») — غالبًا يستخدم أمرًا خاصًا بالمصنّع (مثل GMLAN $A9 في جنرال موتورز) غير مدعوم في البرنامج حاليًا؛ أعطاله غير مقروءة وليس معناها أنه سليم' };
+    if (udsErr === 0x11 && (kwpErr === 0x11 || kwpErr == null)) return { proto: null, dtcs: [], error: 'الكمبيوتر يرد لكنه رفض أوامر قراءة الأعطال القياسية (UDS 19 و KWP 18: «الخدمة غير مدعومة») — غالبًا يستخدم أمرًا خاصًا بالمصنّع. إذا كانت الماركة غير محددة حدّدها في بيانات السيارة وأعد القراءة؛ أعطاله غير مقروءة وليس معناها أنه سليم' };
     return { proto: null, dtcs: [], error: udsErr ? `الكمبيوتر رفض قراءة الأعطال: ${nrcText(udsErr)}` : 'الكمبيوتر يرد لكن لا يدعم قراءة الأعطال بصيغة UDS/KWP عبر هذه القطعة (قد يستخدم بروتوكول المصنّع الخاص)' };
   }
   async clearDtcs(mod, proto) {
     await this._to(mod);
-    const req = proto === 'KWP2000' ? '14FF00' : '14FFFFFF';
+    const req = { KWP2000: '14FF00', GMLAN: '04' }[proto] || '14FFFFFF'; // GMLAN: GMW3110 8.1, this computer only
     const { m } = await this._req(mod, req, 6000);
-    if (m && !m.neg && m.bytes[0] === 0x54) return { ok: true };
+    if (m && !m.neg && m.bytes[0] === parseInt(req.slice(0, 2), 16) + 0x40) return { ok: true };
     return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد على أمر المسح' };
   }
   // Probe which services the module exposes: NRC 0x11 → not supported; anything else → exists.

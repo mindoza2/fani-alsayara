@@ -47,7 +47,7 @@ export function servicesView(c) {
       <div class="btn-row" style="margin:12px 0"><button class="btn" id="svDisc">١. اكتشاف الخدمات</button><button class="btn" id="svSec">٢. حالة الوصول الأمني</button></div>
       ${r.services ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الخدمة</th><th>الحالة</th><th>رد الكمبيوتر</th></tr></thead><tbody>${r.services.map(s => `<tr><td><span class="mono dim">0x${hex2(s.sid)}</span> ${esc(s.name)}</td><td>${s.st === 'yes' ? '<span class="badge ok">مدعومة</span>' : s.st === 'no' ? '<span class="badge">غير مدعومة</span>' : '<span class="badge warn">غير معروف</span>'}</td><td class="small">${esc(s.why)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       ${r.sec ? `<div class="${r.sec.state === 'locked' ? 'warn' : 'hint'}" style="margin-top:8px">🔐 ${esc(r.sec.text)}</div>` : ''}
-      <div class="grid g3" style="margin-top:14px">
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));margin-top:14px">
         ${scanBox('rt', 'الروتينات (خدمات/تهيئة/إعادة تعلّم)', '0200', '02FF', 'يقرأ نتيجة كل معرّف بأمر آمن (طلب النتيجة) ولا يشغّله. معرّفات إطلاق الوسائد وبرمجة الذاكرة مستبعدة نهائيًا.')}
         ${scanBox('io', 'الاختبارات الفعّالة (Active Test)', '0100', '01FF', 'يرسل «إرجاع التحكم للكمبيوتر» لكل معرّف — أمر آمن لا يحرّك شيئًا.')}
         ${scanBox('did', 'البيانات المحسّنة (قراءة)', 'F180', 'F19F', 'قراءة فقط. القيم الخام تُعرض كما هي؛ تفسيرها يحتاج المكتبة المرجعية.')}
@@ -83,7 +83,7 @@ export function servicesView(c) {
     $$('[data-io]', c).forEach(b => b.onclick = () => runIo(e, parseInt(b.dataset.io, 16)));
     $$('[data-lib]', c).forEach(b => b.onclick = () => runLib(e, libItems[+b.dataset.lib]));
   };
-  const scanBox = (k, title, f, t, note) => `<div class="card"><h3>${title}</h3><div class="small dim">${note}</div><div class="row" style="margin-top:8px"><input type="text" class="mono" id="f_${k}" value="${f}" style="width:80px"> – <input type="text" class="mono" id="t_${k}" value="${t}" style="width:80px"><button class="btn sm" id="sc_${k}">اكتشاف</button></div><div class="progress hidden" id="p_${k}" style="margin-top:8px"><i style="width:0"></i></div><div class="small mono dim" id="pt_${k}"></div></div>`;
+  const scanBox = (k, title, f, t, note) => `<div class="card"><h3>${title}</h3><div class="small dim">${note}</div><div class="row wrap" style="margin-top:8px"><input type="text" class="mono" id="f_${k}" value="${f}" style="width:80px"> – <input type="text" class="mono" id="t_${k}" value="${t}" style="width:80px"><button class="btn sm" id="sc_${k}">اكتشاف</button></div><div class="progress hidden" id="p_${k}" style="margin-top:8px"><i style="width:0"></i></div><div class="small mono dim" id="pt_${k}"></div></div>`;
   const resultList = r => {
     let h = '';
     if (r.rt?.length) h += `<h3 style="margin-top:14px">روتينات موجودة (${r.rt.length})</h3>${r.rt.map(x => `<div class="row" style="margin:5px 0"><span class="mono">0x${hex4(x.id)}</span><span style="flex:1" class="small">${esc(libName('routine', x.id) || 'اسم غير معروف — غير موجود في المكتبة')} · ${esc(x.result)}</span><button class="btn sm" data-run="${hex4(x.id)}">تشغيل…</button></div>`).join('')}`;

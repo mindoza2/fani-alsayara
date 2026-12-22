@@ -307,7 +307,12 @@ h1{font-size:var(--fs-4)} h2{font-size:var(--fs-3)} h3{font-size:var(--fs-2)}
   .topbar{padding:0 14px;gap:8px;height:58px}
   .only-mobile{display:inline-grid}
   .page-title{font-size:16px}
-  .stat-chip small{display:none}
+  /* the status chips must fit beside the menu button while recording, or the whole page slides sideways */
+  .stat-chip small,.rec-chip span:nth-child(2){display:none}
+  .topbar .stat-chip,.topbar .conn-chip{padding:7px 9px;gap:5px}
+  .topbar .page-title{flex:0 1 auto;min-width:0}
+  .topbar:has(.rec-chip:not(.hidden)) .page-title{visibility:hidden} /* only a cut-off letter would fit */
+  .btn.primary,.list .btn{white-space:normal}
   #connText{max-width:70px;overflow:hidden;text-overflow:ellipsis}
   .demo-flag{display:none}
   .content{padding:14px 14px calc(var(--botH) + 20px + var(--safe-b))}

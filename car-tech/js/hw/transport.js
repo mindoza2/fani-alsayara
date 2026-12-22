@@ -118,10 +118,11 @@ export class DemoTransport {
   constructor() {
     this.kind = 'demo'; this.onData = () => {}; this.onDisconnect = () => {};
     this.connected = false; this.chosen = { service: 'demo', write: 'demo', notify: 'demo', ref: 'محوّل تجريبي' };
-    this.s = { echo: true, headers: false, spaces: true, header: 0x7df, proto: 0, t0: Date.now() };
+    this.s = { echo: true, headers: false, spaces: true, header: 0x7df, proto: 0, caf: true, t0: Date.now() };
     this.engine = 'idle'; this.crankUntil = 0; this.rpmTarget = 700;
     this.dtc = { stored: ['P0171', 'P0174'], pending: ['P0300'], perm: ['P0171'] };
     this.modDtc = { 0x641: [], 0x643: [['U0140', 0x00, 0x08]], 0x647: [['B0081', 0x00, 0x09]] };
+    this.gmlan = new Set([0x643]); // like the real truck's brake computer: refuses 19 and 18, gives its codes to $A9
     this.cleared = Date.now() - 86400e3 * 9;
   }
   get name() { return 'محوّل تجريبي (ELM327 v1.5)'; }
@@ -187,7 +188,7 @@ export class DemoTransport {
   }
   at(a) {
     const s = this.s;
-    if (a === 'Z' || a === 'WS') { Object.assign(s, { echo: true, headers: false, spaces: true, header: 0x7df, proto: 0 }); return '\rELM327 v1.5'; }
+    if (a === 'Z' || a === 'WS') { Object.assign(s, { echo: true, headers: false, spaces: true, header: 0x7df, proto: 0, caf: true }); return '\rELM327 v1.5'; }
     if (a === 'I') return 'ELM327 v1.5';
     if (a === '@1') return 'OBDII to RS232 Interpreter';
     if (a === 'RV') return this.live().volt.toFixed(1) + 'V';
@@ -197,10 +198,11 @@ export class DemoTransport {
     if (/^H[01]$/.test(a)) { s.headers = a[1] === '1'; return 'OK'; }
     if (/^S[01]$/.test(a)) { s.spaces = a[1] === '1'; return 'OK'; }
     if (/^ST[0-9A-F]{2}$/.test(a)) { s.st = parseInt(a.slice(2), 16); return 'OK'; }
+    if (/^CAF[01]$/.test(a)) { s.caf = a[3] === '1'; return 'OK'; }
     if (a.startsWith('SH')) { s.header = parseInt(a.slice(2), 16); return 'OK'; }
     if (a.startsWith('SP') || a.startsWith('TP')) { const p = a.slice(2).replace('A', ''); s.proto = p === '0' ? 0 : parseInt(p, 16) === 6 ? 6 : -1; return 'OK'; }
     if (a === 'PPS' || a.startsWith('KW') || a.startsWith('MA')) return '?';
-    if (/^(L[01]|AT\d|ST[0-9A-F]{2}|CAF[01]|CRA.*|CF.*|CM.*|FC.*|AR|D|D[01]|M[01]|CP.*|CEA.*|R[01]|AL|NL|BI|PC)$/.test(a)) return 'OK';
+    if (/^(L[01]|AT\d|ST[0-9A-F]{2}|CRA.*|CF.*|CM.*|FC.*|AR|D|D[01]|M[01]|CP.*|CEA.*|R[01]|AL|NL|BI|PC)$/.test(a)) return 'OK';
     return '?';
   }
   // Which simulated modules answer this header?
@@ -217,10 +219,18 @@ export class DemoTransport {
     if (this.engine === 'off' && Date.now() < this.crankUntil) return 'BUS ERROR';
     const outs = [];
     for (const id of this.targets()) {
+      if (!this.s.caf) { outs.push(...this.rawReply(id, req)); continue; }
       const p = this.payload(id, req);
       for (const x of p?.multi || (p ? [p] : [])) outs.push(...this.frames(id, x));
     }
     return outs.length ? outs.join('\r') : 'NO DATA';
+  }
+  // raw frames (ATCAF0): the first byte sent is the length; the only request answered is $A9 $81
+  rawReply(id, f) {
+    if (f[1] !== 0xa9 || f[2] !== 0x81) return [];
+    if (!this.gmlan.has(id)) return [`${hex3(id)} 03 7F A9 11`];
+    const line = b => [hex3(0x500 | (id & 0xff)), '81', ...b.map(hex2)].join(' ');
+    return [...this.modDtc[id].map(([code, ftb]) => line([...dtcBytes(code), ftb, 0x10])), line([0, 0, 0, f[3]])];
   }
   frames(id, p) {
     const f = [];
@@ -250,6 +260,10 @@ export class DemoTransport {
       if (id === 0x7a8) return { multi: [neg(0x78), [0x59, 0x02, 0xff, ...this.modDtc[id].flatMap(([code, ftb, st]) => [...dtcBytes(code), ftb, st])]] };
       if (id === 0x7da && !this.ext?.[id]) return neg(0x7f);
       if (id === 0x7ce && !long) return null;
+    }
+    if (this.gmlan.has(id)) {
+      if ([0x14, 0x18, 0x19].includes(sid)) return neg(0x11);
+      if (sid === 0x04) { this.modDtc[id] = []; return [0x44]; }
     }
     if (this.car === 'hyundai' && sid === 0x10) (this.ext ||= {})[id] = req[1] === 3;
     switch (sid) {
@@ -306,7 +320,7 @@ export class DemoTransport {
         if (did === 0x11a6) return r(0);
         if (did === 0x1161) return r(L.amb + 40);
         if (did === 0x1564) return r(0x62);
-        if (did >= 0x1193 && did <= 0x119a) return r16(Math.round((L.running ? 2.4 + (did & 3) * 0.05 + L.load / 60 : 0) * 65.5));
+        if ((did >= 0x1193 && did <= 0x1199) || did === 0x129a) return r16(Math.round((L.running ? 2.4 + (did & 3) * 0.05 + L.load / 60 : 0) * 65.5));
         if ((did >= 0x1205 && did <= 0x1208) || (did >= 0x11ea && did <= 0x11ed)) return r(did === 0x1207 && L.running ? 2 : 0);
         if ((did >= 0x1201 && did <= 0x1204) || (did >= 0x11f8 && did <= 0x11fb)) return r16(did === 0x1203 ? 37 : 4);
         return no;

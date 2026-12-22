@@ -277,7 +277,7 @@ export function mapView(c) {
 export function dtcListOf(e) {
   const rows = [];
   for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => rows.push(dtcRow(code, k, { ff: ffFor(e.ecu, code) })));
-  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, d.kind, { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : ''}</span>${d.active ? '<span class="badge err">نشط الآن</span>' : ''}` })));
+  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, d.kind, { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : d.sub ? '· الرمز الفرعي ' + esc(d.sub) : ''}</span>${d.active ? '<span class="badge err">نشط الآن</span>' : ''}` })));
   return rows.join('');
 }
 // A freeze frame belongs to exactly one code (the one the computer names in PID 02); it is never

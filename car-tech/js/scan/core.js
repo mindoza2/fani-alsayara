@@ -317,7 +317,7 @@ export async function scanModules({ fullRange = false, progress = () => {} } = {
     const key = 'mod:' + hex3(f.req);
     const nm = moduleName(f, app.lib, app.vehicle);
     const e = { key, std: false, name: nm.name, conf: nm.conf, nameSrc: nm.src, addr: `0x${hex3(f.req)} → 0x${hex3(f.res)}`, req: f.req, res: f.res, mod: f, ident: f.ident, dtcs: { stored: [], pending: [], perm: [], mfr: [] } };
-    const d = await app.mods.readDtcs(f);
+    const d = await app.mods.readDtcs(f, app.vehicle);
     e.proto = d.proto; e.readError = d.error || null; e.dtcs.mfr = d.dtcs;
     app.ecus.set(key, e);
   }
@@ -403,7 +403,7 @@ export async function clearModule(e) {
 }
 export async function rereadModule(e) {
   if (e.std) await readStdDtcs();
-  else { const d = await app.mods.readDtcs(e.mod); await app.mods.done(); e.dtcs.mfr = d.dtcs; e.readError = d.error || null; }
+  else { const d = await app.mods.readDtcs(e.mod, app.vehicle); await app.mods.done(); e.proto = d.proto || e.proto; e.dtcs.mfr = d.dtcs; e.readError = d.error || null; }
   finalizeStatuses();
 }
 // Clear, then read again to prove what really happened. Standard computers are cleared together by
@@ -424,7 +424,7 @@ export async function clearVerified(list) {
         try { app.readiness = await app.obd.readiness(); } catch {}
       }
     }
-    for (const e of mods) { const d = await app.mods.readDtcs(e.mod); e.dtcs.mfr = d.dtcs; e.readError = d.error || null; }
+    for (const e of mods) { const d = await app.mods.readDtcs(e.mod, app.vehicle); e.proto = d.proto || e.proto; e.dtcs.mfr = d.dtcs; e.readError = d.error || null; }
     if (mods.length) await app.mods.done();
     finalizeStatuses();
     return res;

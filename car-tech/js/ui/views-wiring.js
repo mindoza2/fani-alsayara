@@ -175,8 +175,11 @@ export function wiringView(c) {
     const sup = app.pidSupport.get(app.primaryEcu()) || new Set();
     const pids = [0x05, 0x0f, 0x11, 0x0b, 0x10, 0x14, 0x0c, 0x07, 0x42, 0x2e].filter(x => sup.has(x));
     if (pids.length) tok = startLive({ fast: pids, rateMs: 800 });
-    let last = 0;
-    offs.push(bus.on('live', () => { if (Date.now() - last > 2000 && !sel) { last = Date.now(); drawLive(); } }));
+    let last = 0, touched = 0;
+    // redrawing between finger down and finger up would swallow the tap on a wire
+    const touch = () => { touched = Date.now(); };
+    for (const k of ['pointerdown', 'pointerup']) { c.addEventListener(k, touch); offs.push(() => c.removeEventListener(k, touch)); }
+    offs.push(bus.on('live', () => { if (Date.now() - last > 2000 && Date.now() - touched > 600 && !sel) { last = Date.now(); drawLive(); } }));
   }
   offs.push(bus.on('data', () => { if (!app.scanning && !sel && document.activeElement?.id !== 'wQ') draw(); }));
   draw();

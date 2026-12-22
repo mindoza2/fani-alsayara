@@ -43,13 +43,18 @@ const { chromium } = require('playwright-core');
   out.ioResult = (await modalText() || '').slice(0, 140);
   await page.click('#modal .btn').catch(() => {}); await page.waitForTimeout(300);
   // 6) addressing is back to functional broadcast after module work
-  out.headerAfter = await ev(`(async () => { ${C} return { header: app.conn.elm.curHeader, physical: !!app.conn.elm._physical }; })()`);
+  // the recorder's own readings also address computers one by one: wait for the moment between two of them
+  out.headerAfter = await page.evaluate(async () => {
+    const e = (await import('/car-tech/js/scan/core.js')).app.conn.elm, end = Date.now() + 15000;
+    while (Date.now() < end && (e.curHeader !== '7DF' || e._physical)) await new Promise(r => setTimeout(r, 10));
+    return { header: e.curHeader, physical: !!e._physical };
+  });
   // 7) blocked airbag-deployment routine can never be sent
   out.blocked = await ev(`(async () => { const n = await import('/car-tech/js/protocol/safety.js'); return n.routineBlocked(0xE201); })()`);
   out.toasts = await toasts();
   console.log(JSON.stringify(out, null, 1));
   console.log('page errors:', errs.length ? errs : 'none');
-  const ok = out.modules.length === 3 && out.services > 5 && out.security && out.routines.includes('0203') && out.ios.includes('0100') && out.routineConfirm && /قبل/.test(out.routineResult) && /انتظر حتى ينتهي/.test(out.duringIo.scanRefused || '') && /نُفّذ الاختبار/.test(out.ioResult) && out.headerAfter.header === '7DF' && !out.headerAfter.physical && out.blocked && !errs.length;
+  const ok = out.modules.length === 3 && out.services > 5 && out.security && out.routines.includes('0203') && out.ios.includes('0100') && out.routineConfirm && /قبل/.test(out.routineResult) && /انتظر حتى ينتهي/.test(out.duringIo.scanRefused || '') && /رفض الكمبيوتر.*الشروط غير مستوفاة/.test(out.ioResult) /* what the simulated computer answers */ && out.headerAfter.header === '7DF' && !out.headerAfter.physical && out.blocked && !errs.length;
   console.log(ok ? 'SERVICES OK' : 'SERVICES FAIL');
   await browser.close(); process.exit(ok ? 0 : 1);
 })();

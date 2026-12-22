@@ -22,9 +22,12 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   await page.click('[data-act=demo]'); await page.waitForTimeout(6500);
   where = 'map-scan';
   await page.evaluate(() => location.hash = '#/map'); await page.waitForTimeout(800);
-  await page.click('#mScan'); await page.waitForTimeout(9000);
+  await page.click('#mScan'); await page.waitForTimeout(500);
+  // the map is redrawn when the scan ends: click only after that
+  await page.evaluate(async () => { const { app } = await import('/car-tech/js/scan/core.js'); const end = Date.now() + 60000; while (app.busy && Date.now() < end) await new Promise(r => setTimeout(r, 200)); });
+  await page.waitForTimeout(500);
   // pick the engine computer node and check its wiring box
-  const node = await page.$('#mSvg .node');
+  const node = await page.$('#mSvg .node[data-key^="mod:"], #mSvg .node[data-key^="std:"]');
   if (node) { await node.click(); await page.waitForTimeout(600); }
   const box = await page.textContent('#mDetail').catch(() => '');
   console.log('map detail has wiring box:', /كهرباء هذا الكمبيوتر|رسمها الكهربائي/.test(box));
@@ -56,14 +59,14 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
   where = 'tabs';
   for (const t of ['fuses', 'grounds', 'modules', 'dlc']) {
     await page.click(`[data-tab=${t}]`); await page.waitForTimeout(250);
-    const rows = await page.$$eval('#wRef tbody tr', r => r.length); ok(rows > 0, 'rows in ' + t);
+    const rows = await page.$$eval('#wRef .wref-it', r => r.length); ok(rows > 0, 'rows in ' + t);
   }
   await page.click('[data-tab=modules]'); await page.waitForTimeout(200);
   await page.click('[data-go="mod:TCM"]'); await page.waitForTimeout(400);
   ok((await page.$eval('#wSel', s => s.value)) === 'mod:TCM', 'module row opens its sheet');
   await page.click('[data-tab=fuses]'); await page.waitForTimeout(200);
   await page.fill('#wQ', 'ABS'); await page.waitForTimeout(300);
-  const fr = await page.$$eval('#wRef tbody tr', r => r.length); ok(fr >= 1 && fr <= 3, 'search filters fuses: ' + fr);
+  const fr = await page.$$eval('#wRef .wref-it', r => r.length); ok(fr >= 1 && fr <= 3, 'search filters fuses: ' + fr);
   const focused = await page.evaluate(() => document.activeElement?.id); ok(focused === 'wQ', 'search keeps focus');
   await page.screenshot({ path: `shots/wiring-${process.env.VP || 'phone'}-ref.png`, fullPage: true });
   where = 'code-link';

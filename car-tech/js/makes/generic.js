@@ -10,6 +10,7 @@ export default {
   addressRanges: [],
   moduleName: () => null,
   codes: {},
+  readDtcs: null, // (elm, mod) → {proto, dtcs, error}: the maker's own request, for computers that refuse the standard ones
   unreachable: [],
   enhanced: null,
 };

@@ -144,7 +144,9 @@ export async function download(name, content, type = 'text/html') {
   return 'downloaded';
 }
 export async function shareFile(name, content, type = 'text/html') {
-  const r = await viaShareSheet(name, content, type);
+  // on a computer the file is simply downloaded: Windows' share window has no «save to a folder»
+  const phone = IOS || /Android/.test(navigator.userAgent);
+  const r = phone && await viaShareSheet(name, content, type);
   return r || download(name, content, type);
 }
 
