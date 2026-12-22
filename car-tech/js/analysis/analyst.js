@@ -9,7 +9,7 @@ import { correlate, circuitFor, getCircuit } from './diag.js';
 import { gmPlatform, gmCircuits, gmCircuitFor, MODULES, FUSES } from '../makes/index.js';
 import { chargeRange } from '../protocol/obd.js';
 import { settings } from '../common/store.js';
-import { modsOf } from '../vehicle/mods.js';
+import { modsOf, knownReason } from '../vehicle/mods.js';
 
 export const AREA = { elec: ['كهرباء', '#ffb547'], mech: ['ميكانيك', '#3de0ff'], soft: ['برمجة', '#a57bff'], mod: ['تعديل بالسيارة', '#33e39b'] };
 
@@ -602,7 +602,9 @@ export function analyze(ctx) {
   }
   // causes shared by several faults: the same fuse, ground or 5V reference
   const shared = sharedCauses(items, X);
-  items.sort((a, b) => (b.safety ? 1 : 0) - (a.safety ? 1 : 0) || b.score - a.score);
+  // codes that are normal on this car (its modifications, or its owner said so) never lead
+  for (const it of items) { const why = it.codes.map(c => knownReason(v, c)); it.known = why.length && why.every(Boolean) ? why[0] : null; }
+  items.sort((a, b) => !!a.known - !!b.known || (b.safety ? 1 : 0) - (a.safety ? 1 : 0) || b.score - a.score);
   return { items, shared, plat, mods, codes };
 }
 // a cause that blames a swap or a tune is shown only on a car that has one (a stock car got «سواب/تيون» before)
@@ -832,7 +834,7 @@ export function analysisText(a) {
   const m = a.mods; const ml = [m.swap && 'مكينة مركّبة (سواب)', m.tune && 'برمجة معدّلة (تيون)', m.afmOff && 'AFM ملغى', m.catOff && 'الدبات الأمامية محذوفة', m.rearO2Off && 'حساسات/دبات خلفية ملغاة', m.absKill && 'قاطع ABS'].filter(Boolean);
   if (ml.length || m.notes) L.push(`تعديلات السيارة: ${ml.join('، ')}${m.notes ? ' — ' + m.notes : ''}`);
   for (const it of a.items.slice(0, 6)) {
-    L.push(`• ${it.title} [${it.codes.join(' ')}]`);
+    L.push(`• ${it.known ? `(كود معروف وطبيعي في هالسيارة: ${it.known}) ` : ''}${it.title} [${it.codes.join(' ')}]`);
     L.push('  أسباب مرجّحة: ' + it.causes.slice(0, 4).map(c => `${AREA[c.area][0]}: ${c.t} ${Math.round(c.p * 100)}%`).join(' | '));
     if (it.evidence.length) L.push('  أدلة: ' + it.evidence.slice(0, 4).join(' | '));
     if (it.path.length) L.push('  الدائرة: ' + it.path.slice(0, 6).map(p => `${p.label}${p.pin ? ' = ' + p.pin : ''}`).join(' | '));

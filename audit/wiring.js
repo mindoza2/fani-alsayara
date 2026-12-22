@@ -57,7 +57,7 @@ const W = process.env.VP === 'desktop' ? { width: 1366, height: 900 } : { width:
     await page.screenshot({ path: `shots/wiring-${process.env.VP || 'phone'}-${v.replace(':', '_')}.png`, fullPage: true });
   }
   where = 'tabs';
-  for (const t of ['fuses', 'grounds', 'modules', 'dlc']) {
+  for (const t of ['fuses', 'relays', 'grounds', 'modules', 'dlc']) {
     await page.click(`[data-tab=${t}]`); await page.waitForTimeout(250);
     const rows = await page.$$eval('#wRef .wref-it', r => r.length); ok(rows > 0, 'rows in ' + t);
   }

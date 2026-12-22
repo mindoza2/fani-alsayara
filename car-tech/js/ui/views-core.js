@@ -2,10 +2,13 @@ import { decodeVin } from '../vehicle/vin.js';
 import { vehDisplacement } from '../vehicle/vehicle.js';
 import { startLive, stopLive } from '../live/poll.js';
 import { terminalCheck } from '../protocol/safety.js';
-import { MAKES } from '../makes/index.js';
+import { MAKES, subText } from '../makes/index.js';
+import { knownReason } from '../vehicle/mods.js';
+import { carVerdict } from '../analysis/verdict.js';
+import { PROGRAM_LABEL } from '../vehicle/program.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
 import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, noFaultText } from '../common/util.js';
-import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, requireConn } from '../scan/core.js';
+import { app, connectBle, connectDemo, disconnect, fullScan, moduleScan, clearVerified, rereadVerified, readStdCodes, readFreeze, readMode06, readReadiness, readVinNow, exclusive, setVehicle, requireConn, toggleKnown } from '../scan/core.js';
 import { PIDS, pidName, readinessStats, m6State, M6_LABEL } from '../protocol/obd.js';
 import { describeDtc, dtcSeverity } from '../analysis/dtcdb.js';
 import { netmapSvg, NODE_COLORS, pidGauge, updatePidGauge } from './widgets.js';
@@ -19,16 +22,27 @@ import { moduleWiringHtml } from './views-wiring.js';
 const KINDS = { stored: ['مخزّن', 's-stored'], pending: ['معلّق', 's-pending'], perm: ['دائم', 's-perm'], history: ['سابق', 's-pending'] };
 export function dtcRow(code, kind, opts = {}) {
   const d = describeDtc(code); const [kl, kc] = KINDS[kind] || KINDS.stored;
-  const sev = dtcSeverity(code);
+  const sev = dtcSeverity(code), known = knownReason(app.vehicle, code), mine = app.vehicle.known?.includes(code);
   return `<div class="dtc"><div class="dtc-code ${kc}">${esc(code)}</div><div class="dtc-body">
     <div class="dtc-title">${esc(d.text)}</div>
-    <div class="row wrap small" style="gap:6px;margin-top:4px"><span class="badge">${kl}</span>${conf(d.conf)}<span class="dim">${esc(d.src)}</span>${sev === 'high' ? '<span class="badge err">أولوية عالية</span>' : ''}${opts.extra || ''}</div>
+    <div class="row wrap small" style="gap:6px;margin-top:4px"><span class="badge">${kl}</span>${conf(d.conf)}<span class="dim">${esc(d.src)}</span>${known ? `<span class="badge ok">معروف وطبيعي: ${esc(known)}</span>` : sev === 'high' ? '<span class="badge err">أولوية عالية</span>' : ''}${opts.extra || ''}</div>
     ${kind === 'perm' ? '<div class="small dim" style="margin-top:4px">«دائم»: تأكّد سابقًا ولا يُمسح بالجهاز — يزول وحده بعد أن يعيد الكمبيوتر اختباره وينجح.</div>' : ''}
     ${opts.ff || ''}
-    <div class="btn-row" style="margin-top:6px"><a class="btn sm ghost" href="#/wiring?code=${code}">المخطط</a><a class="btn sm ghost" href="#/diag?code=${code}">حلّل العطل</a><a class="btn sm ghost" href="#/ai?q=${encodeURIComponent('اشرح الكود ' + code + ' وما السبب الأرجح في سيارتي')}">اسأل الفني</a></div>
+    <div class="btn-row" style="margin-top:6px"><a class="btn sm ghost" href="#/wiring?code=${code}">المخطط</a><a class="btn sm ghost" href="#/diag?code=${code}">حلّل العطل</a><a class="btn sm ghost" href="#/ai?q=${encodeURIComponent('اشرح الكود ' + code + ' وما السبب الأرجح في سيارتي')}">اسأل الفني</a>${!known || mine ? `<button class="btn sm ghost" data-known="${esc(code)}">${mine ? 'رجّعه كعطل' : 'طبيعي في سيارتي'}</button>` : ''}</div>
   </div></div>`;
 }
+// the button sits in code rows on several pages: one listener serves them all
+globalThis.document?.addEventListener('click', e => { const b = e.target.closest?.('[data-known]'); if (b) toggleKnown(b.dataset.known); });
 const connected = () => app.conn.ready;
+// The whole car in one line, at the top of the home page.
+function verdictHtml(ecus, rd, rs) {
+  // the newest of the scan's own reading and the live one
+  const since = pid => [...app.live.values(), ...(app.readyExtra || [])].find(v => v.pid === pid && v.value != null)?.value ?? null;
+  const r = carVerdict({ scanned: !!app.lastScan, partial: !!app.lastScan?.partial, vehicle: app.vehicle, dtcs: app.allDtcs(), ecus, rs, mil: !!rd?.mil, km: since(0x31), warmups: since(0x30) });
+  const cls = { ok: 'ok-box', warn: 'warn', bad: 'danger', none: 'hint' }[r.level];
+  return `<a class="${cls} car-verdict" id="dVerdict" href="#/scan"><b>${esc(r.t)}</b>${app.conn.voltage ? `<span class="num">${app.conn.voltage.toFixed(1)} V</span>` : ''}
+    ${r.why.map(w => `<span class="small">${esc(w)}</span>`).join('')}${r.known ? `<span class="small">معروف وطبيعي: ${esc(r.known)}</span>` : ''}</a>`;
+}
 // Progress of the operation that currently owns the adapter — the same on every page, so leaving
 // a page and coming back shows where the scan really is.
 export function busyBox() {
@@ -74,10 +88,13 @@ export function dashboard(c) {
     // readiness of all emission computers together (the first answering computer may be the TCM)
     const v = app.vehicle, dt = app.allDtcs(), rd = app.readinessAll(), rs = readinessStats(rd);
     const ecus = [...app.ecus.values()].filter(e => !e.ghost && e.status !== 'unreach');
-    const top = correlate({ dtcs: dt, live: app.liveValues(), trims: app.trims(), volt: app.conn.voltage, running: app.running(), displacement: vehDisplacement(), charge: app.ctx().charge })[0];
+    // a code both stored and permanent is one fault, as in the verdict above
+    const codes = [...new Set(dt.map(d => d.code))], known = codes.filter(c => knownReason(v, c)).length, faults = codes.length - known;
+    const top = correlate({ dtcs: dt.filter(d => !knownReason(v, d.code)), live: app.liveValues(), trims: app.trims(), volt: app.conn.voltage, running: app.running(), displacement: vehDisplacement(), charge: app.ctx().charge })[0];
     c.innerHTML = `
     ${connected() ? '' : connectCta()}
-    <div class="grid g4" style="margin-top:${connected() ? 0 : 16}px">
+    ${connected() || app.lastScan ? verdictHtml([...app.ecus.values()], rd, rs) : ''}
+    <div class="grid g4" style="margin-top:16px">
       <div class="card raised span2"><div class="card-head"><h2>السيارة</h2><span class="sp"></span>${v.source === 'auto' ? conf('sure') + '<span class="small dim">قراءة تلقائية AutoVIN</span>' : v.make ? '<span class="badge">اختيار يدوي</span>' : ''}<a class="btn sm ghost" href="#/connect">تعديل</a></div>
         ${v.vin || v.make ? `<div class="hero"><div><div class="big">${esc([v.make, v.model].filter(Boolean).join(' ') || 'سيارة غير معرّفة')} ${v.year ? `<span class="num">${v.year}</span>` : ''}</div>
         <div class="mono muted" style="font-size:15px">${esc(v.vin || '')}</div>
@@ -91,7 +108,7 @@ export function dashboard(c) {
         <div class="l">${app.conn.voltage ? (app.running() ? (app.ctx().charge.rvc ? app.ctx().charge.note : 'المكينة شغالة: الطبيعي بين 13.5 و 14.8 فولت') : 'المكينة طافية: الطبيعي بين 12.4 و 12.7 فولت') : 'يُقرأ من القطعة مباشرة'}</div></div></div>
 
       <div class="card"><div class="kpi"><div class="v" style="color:${rd?.mil ? 'var(--rd)' : 'var(--gr)'}">${rd ? (rd.mil ? 'مضاءة' : 'مطفأة') : '—'}</div><div class="l">لمبة فحص المكينة (MIL)</div></div></div>
-      <div class="card"><div class="kpi"><div class="v" style="color:${dt.length ? 'var(--rd)' : 'var(--gr)'}">${app.lastScan || dt.length ? dt.length : '—'}</div><div class="l">أعطال في كل الكمبيوترات</div></div></div>
+      <div class="card"><div class="kpi"><div class="v" style="color:${faults ? 'var(--rd)' : 'var(--gr)'}">${app.lastScan || dt.length ? faults : '—'}</div><div class="l">أعطال في كل الكمبيوترات${known ? ` (غير ${known} معروف)` : ''}</div></div></div>
       <div class="card"><div class="kpi"><div class="v">${ecus.length || '—'}</div><div class="l">كمبيوترات ترد</div></div></div>
       <div class="card"><div class="kpi"><div class="v">${rs ? `${rs.ready}/${rs.total}` : '—'}</div><div class="l">أنظمة الجاهزية المكتملة</div></div></div>
 
@@ -277,7 +294,7 @@ export function mapView(c) {
 export function dtcListOf(e) {
   const rows = [];
   for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => rows.push(dtcRow(code, k, { ff: ffFor(e.ecu, code) })));
-  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, d.kind, { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : d.sub ? '· الرمز الفرعي ' + esc(d.sub) : ''}</span>${d.active ? '<span class="badge err">نشط الآن</span>' : ''}` })));
+  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, d.kind, { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : d.sub ? '· ' + esc(subText(app.vehicle, d.sub)) : ''}</span>${d.active ? '<span class="badge err">نشط الآن</span>' : ''}` })));
   return rows.join('');
 }
 // A freeze frame belongs to exactly one code (the one the computer names in PID 02); it is never
@@ -433,6 +450,14 @@ export function codesView(c) {
     b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">اختبارات حساسات الأكسجين (Mode 5)</div>${btn('m5Read', 'قراءة')}</div><div id="m5Out">${out}</div></div>`;
     act(b, '#m5Read', () => exclusive('قراءة Mode 5', () => app.obd.mode05()), res => { m5 = res; });
   };
+  const programHtml = () => {
+    const v = app.vehicle, p = v.program; if (!p) return '';
+    const who = ecu => app.ecus.get('std:' + ecu)?.name || ecu, log = v.programLog || [];
+    return `<div class="card" style="margin-top:14px"><h3>بصمة البرمجة ${conf('sure')}</h3>
+      <div class="small ${log.length ? 'warn' : 'ok-box'}">${log.length ? `البرمجة تغيّرت ${log.length} مرة من ${fmtDate(p.t)}` : `البرمجة هي نفسها من ${fmtDate(p.t)}`}</div>
+      ${log.map(x => `<div class="small" style="margin-top:8px"><b>${fmtDate(x.t)}</b>${x.changes.map(c => `<div>${esc(who(c.ecu))}، ${esc(PROGRAM_LABEL[c.what] || c.what)}: كان <bdi class="mono">${esc(c.from)}</bdi> وصار <bdi class="mono">${esc(c.to)}</bdi></div>`).join('')}</div>`).join('')}
+      <div class="small dim" style="margin-top:8px">تنحفظ على جهازك، وتنقارن كل ما اتصلت بالسيارة. تاريخ البرمجة وأرقام البرامج تنضاف مع الفحص الشامل.</div></div>`;
+  };
   const tabM9 = b => {
     const m = app.mode09;
     b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">معلومات السيارة والكمبيوترات (Mode 9) ${conf('sure')}</div>${btn('m9Read', 'قراءة')}</div>
@@ -440,7 +465,7 @@ export function codesView(c) {
         ${i.vin ? `<dt>VIN</dt><dd class="mono">${esc(i.vin)}</dd>` : ''}${i.ecuName ? `<dt>اسم الكمبيوتر</dt><dd>${esc(i.ecuName)}</dd>` : ''}
         ${i.calid ? `<dt>رقم المعايرة CALID</dt><dd class="mono">${i.calid.map(esc).join('، ')}</dd>` : ''}${i.cvn ? `<dt>CVN</dt><dd class="mono">${i.cvn.map(esc).join('، ')}</dd>` : ''}${i.esn ? `<dt>ESN</dt><dd class="mono">${esc(i.esn)}</dd>` : ''}
         <dt>معلومات مدعومة</dt><dd class="mono small">${i.supported.map(x => '0x' + hex2(x)).join(' ')}</dd></dl>
-        ${i.ipt ? `<details class="acc" style="margin-top:8px"><summary>أداء المراقبات أثناء الاستخدام (IPT)</summary><div class="acc-body"><table class="tbl"><tbody>${i.ipt.map(x => `<tr><td class="mono">${esc(x.k)}</td><td class="num">${x.v}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`).join('') : '<div class="empty">لم تُقرأ بعد</div>'}</div>`;
+        ${i.ipt ? `<details class="acc" style="margin-top:8px"><summary>أداء المراقبات أثناء الاستخدام (IPT)</summary><div class="acc-body"><table class="tbl"><tbody>${i.ipt.map(x => `<tr><td class="mono">${esc(x.k)}</td><td class="num">${x.v}</td></tr>`).join('')}</tbody></table></div></details>` : ''}`).join('') : '<div class="empty">لم تُقرأ بعد</div>'}</div>${programHtml()}`;
     act(b, '#m9Read', readVinNow);
   };
   const tabM8 = b => {

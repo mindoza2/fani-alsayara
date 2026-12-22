@@ -2,6 +2,7 @@
 import generic from '../generic.js';
 import * as enhanced from './enhanced.js';
 import { readGmDtcs, gmSubText } from './dtc.js';
+import { LIMITS_2012 } from './limits.js';
 
 // GM full-size trucks and SUVs (GMT900, 2007–2013): the 8th character of the VIN is the engine.
 // Only the codes confirmed for those years; anything else stays unknown. Source: GM VIN decoder charts; confidence: sure.
@@ -18,6 +19,10 @@ function engineFromVin(vin, year) {
 // operation, not a weak alternator. Source: GM service information, RVC description; confidence: sure.
 const RVC = { strategy: 'regulated', ok: [12.6, 14.8], warn: [12.4, 15.2], note: 'جنرال موتورز (نظام RVC): بين 12.6 و 13.1 فولت بدون أحمال والبطارية مشحونة طبيعي، وتحت حِمل (أنوار/مكيف/مروحة) يرتفع إلى بين 13.9 و 14.5 فولت تقريبًا' };
 
+// Diagnostic address → computer. Source: github.com/parhipov/OBDScanner gm.json (MIT); confidence: best effort.
+// Only the addresses it gives for every GM car; the rest differ between models and stay unnamed.
+const DIAG = { 11: 'كمبيوتر المكينة (ECM)', 18: 'كمبيوتر القير (TCM)', 28: 'كمبيوتر الفرامل (EBCM)', 40: 'كمبيوتر الهيكل (BCM)', CB: 'كمبيوتر الهجين (HPCM2)', CD: 'كمبيوتر بطارية الجهد العالي (BECM)' };
+
 export default {
   ...generic,
   id: 'gm',
@@ -29,6 +34,9 @@ export default {
   // GMLAN high-speed diagnostic addresses (responses at +0x400). Confidence: best effort.
   addressRanges: [{ id: 'gmlan', name: 'نطاق GMLAN عالي السرعة 240–25F (رد 640–65F)', from: 0x240, to: 0x25f, off: 0x400, conf: 'best', quick: true }],
   readDtcs: readGmDtcs,
+  limits: v => v.year === 2012 && engineFromVin(String(v.vin || ''), 2012)?.cyl === 8 ? LIMITS_2012 : null,
+  // a computer tells its own diagnostic address ($1A $B0), which names it on any platform (its CAN address does not)
+  moduleName: (req, part, ident) => { const n = DIAG[ident?.['1AB0']]; return n ? { name: n, conf: 'best', src: 'العنوان التشخيصي اللي أرسله الكمبيوتر' } : null; },
   subText: gmSubText,
   // Body computers on the single-wire GMLAN (DLC pin 1): an ELM327 cannot talk on it.
   unreachable: [{ key: 'unreach:swcan', status: 'unreach', name: 'شبكة GMLAN منخفضة السرعة (طرف 1)', conf: 'best', note: 'سيارات GM تستخدم شبكة سلك واحد على الطرف 1 لبعض الكمبيوترات. محوّل ELM327 لا يصل لهذا الطرف، فالكمبيوترات عليها خارج الوصول.' }],

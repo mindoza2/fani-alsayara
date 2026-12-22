@@ -2,8 +2,8 @@
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
 import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
 import { linreg, maxOf, minOf } from '../common/util.js';
-import { modsOf } from '../vehicle/mods.js';
-import { enhancedPidInfo, enhancedOrder } from '../makes/index.js';
+import { modsOf, knownTest } from '../vehicle/mods.js';
+import { enhancedPidInfo, enhancedOrder, profileFor } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
 function at(s, t, win = 15000) { // value of a series at time t (last point before t, within 15 s)
   if (!s) return null; let lo = 0, hi = s.pts.length - 1, k = -1;
@@ -176,8 +176,24 @@ export function liveFindings(r, S = computeStats(r)) {
     const lo = minOf(v), hi = maxOf(v);
     if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: `هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس.${modsOf(r.vehicle).catOff ? ' دبات سيارتك محذوفة، فالحساس الخلفي السليم لازم يتذبذب مثل الأمامي — ثباته هنا عطل حساس أو سلك، أو إنه ملغى من البرمجة.' : ''} ثقة: أفضل جهد.` });
   }
+  // near the point where this car's own computer sets a code, held for 10 s with the engine running
+  const lim = profileFor(r.vehicle).limits(r.vehicle || {});
+  for (const L of lim?.rows || []) {
+    const s = ser(L.pid); if (!s) continue;
+    const past = (x, y) => L.below ? x <= y : x >= y;
+    let from = null, held = 0, worst = null;
+    for (const [t, x] of s.pts) {
+      if (!past(x, L.near) || !((at(rpmS, t) || 0) > 400)) { from = null; continue; }
+      from ??= t; held = Math.max(held, t - from); if (worst == null || past(x, worst)) worst = x;
+    }
+    if (held < 10000) continue;
+    const hit = past(worst, L.at);
+    out.push({ kind: hit ? 'bad' : 'warn', area: null, t: `${PIDS[L.pid]?.[0] || s.name} ${hit ? 'تعدّى' : 'قريب من'} حد الكود ${L.code}`, d: `وصل ${n2(worst)} ${s.unit || ''}، والمصنع يطلّع الكود عند ${L.at}. الحد من ${lim.src}؛ إذا الكمبيوتر مبرمج ممكن حدّه تغيّر.` });
+  }
   // failed self-tests (Mode 6) belong with the top findings, not only in the table at the end
-  const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => m6State(x) === 'fail');
+  const m6all = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => m6State(x) === 'fail');
+  const m6 = m6all.filter(x => !knownTest(r.vehicle, x.mid)), m6known = m6all.filter(x => knownTest(r.vehicle, x.mid));
+  if (m6known.length) out.push({ kind: 'info', area: null, t: 'اختبار راسب معروف وطبيعي في هالسيارة (Mode 6)', d: m6known.map(x => `${x.midName || midName(x.mid)}: ${knownTest(r.vehicle, x.mid)}`).join(' · ') });
   if (m6.length) out.push({ kind: 'warn', area: null, t: `${m6.length === 1 ? 'اختبار ذاتي راسب' : m6.length + ' اختبارات ذاتية راسبة'} في الكمبيوتر (Mode 6)`, d: m6.slice(0, 5).map(x => `${x.midName || midName(x.mid)}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)}`).join(' · ') + ' — نتيجة الكمبيوتر نفسه (موثوق)، والسبب يحتاج تشخيص.' });
   // the engine had been running before the first reading
   if (S.rtFirst > 120) out.push({ kind: 'info', area: null, t: `المكينة كانت شغالة ${mins(S.rtFirst)} قبل أول قراءة`, d: 'إذا فيه شكوى وقت التشغيل البارد، سجّل جلسة من لحظة تشغيل المكينة.' });

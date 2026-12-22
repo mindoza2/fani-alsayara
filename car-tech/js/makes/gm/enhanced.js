@@ -117,7 +117,7 @@ const vinOrBlank = v => /^[A-HJ-NPR-Z0-9]{17}$/.test(String(v).trim()) ? String(
 const STD_ID = [0xf190, 0xf187, 0xf18c, 0xf189, 0xf18b];
 // gmlan: run the GM $1A identifiers (GM cars only); standard UDS identifiers fill in whatever they leave empty.
 // shortcut: the standard part lives here with the GM part it falls back from; move it to protocol/ when a second maker adds its own.
-export async function identify(step = () => {}, alive = () => {}, { gmlan = true } = {}) {
+export async function identify(step = () => {}, alive = () => {}, { gmlan = true, nameOf = () => null } = {}) {
   {
     const elm = app.conn.elm, out = [];
     if (!elm?.isCan || elm.is29) return null;
@@ -143,7 +143,10 @@ export async function identify(step = () => {}, alive = () => {}, { gmlan = true
           if (m?.neg && m.nrc === 0x11) break;
         }
         for (const f of fields) if (f[0] === IDS[0x90]) f[1] = vinOrBlank(f[1]);
-        out.push({ ecu: hex3(t.res), name: t.m, fields });
+        // a standard computer known by its OBD number only gets the name its own diagnostic address gives
+        const e = app.ecus.get('std:' + hex3(t.res)), nm = gmlan && nameOf({ '1AB0': fields.find(f => f[0] === IDS[0xb0])?.[1] });
+        if (nm && e && !e.nameFromEcu && e.conf === 'est') Object.assign(e, { name: nm.name, conf: nm.conf });
+        out.push({ ecu: hex3(t.res), name: e?.name || t.m, fields });
       }
     } finally { try { await elm.clearPhysical(); await elm.functional(); } catch {} }
     // what the module scan already read from the other computers

@@ -5,7 +5,8 @@ import { computeStats, liveFindings, stateStats, STATES } from '../analysis/sess
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
 // freeze frames and self-tests, guided-test results, the timeline of everything that happened, the
 // adapter's log, and the raw data as a CSV file inside the report.
-import { modsOf } from '../vehicle/mods.js';
+import { modsOf, knownReason } from '../vehicle/mods.js';
+import { PROGRAM_LABEL } from '../vehicle/program.js';
 import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
 import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
@@ -161,6 +162,9 @@ function buildSessionReport(r) {
   // fault type and status: saved with the code since plan 2; older sessions take them from the scans' maker entries
   const mfrOf = code => { for (const sc of [...(r.scans || [])].reverse()) for (const e of sc.ecus || []) { const d = (e.dtcs?.mfr || []).find(x => x.code === code); if (d) return d; } return {}; };
   for (const c of codes) { const d = mfrOf(c.code); c.ftb ??= d.ftb; c.status ??= d.status; c.subs ??= d.sub != null ? [d.sub] : null; const dd = describeDtc(c.code); if (dd.conf !== 'est') c.text = dd.text; }
+  // codes that are normal on this car take one line, not the headline (older sessions are judged the same way)
+  const isKnown = c => knownReason(v, c), knownCodes = codes.filter(c => isKnown(c.code)), faults = codes.filter(c => !isKnown(c.code));
+  const items = (r.analysis?.items || []).map(it => ({ ...it, known: it.codes.length > 0 && it.codes.every(isKnown) })).sort((a, b) => a.known - b.known);
   const ecuNames = Object.fromEntries(((r.final?.ecus || (r.scans || []).at(-1)?.ecus) || []).filter(e => /^std:/.test(e.key || '')).map(e => [e.key.slice(4), e.name]));
   const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
@@ -168,7 +172,9 @@ function buildSessionReport(r) {
   const rvcCar = chargeRange(v).rvc;
   const hasWarm = F.some(f => /حرارة المكينة/.test(f.t)), hasCharge = !!S.ecmV;
   const flags = [];
-  if (codes.length) flags.push(['bad', `${codes.length} كود عطل ظهر خلال الجلسة${codes.filter(c => c.present).length !== codes.length ? ` (${codes.filter(c => !c.present).length} اختفى قبل النهاية)` : ''}`]);
+  if (faults.length) flags.push(['bad', `${faults.length} كود عطل ظهر خلال الجلسة${faults.every(c => c.present) ? '' : ` (${faults.filter(c => !c.present).length} اختفى قبل النهاية)`}`]);
+  if (knownCodes.length) flags.push(['', `أكواد معروفة وطبيعية في هالسيارة: ${knownCodes.map(c => `${c.code} (${isKnown(c.code)})`).join('، ')}`]);
+  for (const x of (v.programLog || []).filter(x => x.t >= t0 && x.t <= t1)) flags.push(['warn', `برمجة السيارة تغيّرت عن آخر مرة: ${x.changes.map(c => `${PROGRAM_LABEL[c.what] || c.what} كان ${c.from} وصار ${c.to}`).join('، ')}`]);
   if (S.maxEct > 108) flags.push(['bad', `حرارة المكينة وصلت ${n2(S.maxEct)}°C${S.hotSec ? ` (فوق 108°C لمدة ${dur(S.hotSec * 1000)})` : ''}`]);
   const vLow = (rvcCar ? 12.1 : 12.4) - (S.vFrom === 'ecm' ? 0.2 : 0);
   if (!hasCharge && S.vRunMin != null && S.vRunMin < vLow) flags.push(['bad', `فولت الشحن نزل إلى ${n2(S.vRunMin)}V والمكينة شغالة`]);
@@ -188,7 +194,7 @@ function buildSessionReport(r) {
   const FK = { bad: 'bad', warn: 'warn', info: '' };
   h += `<div class="card">${F.length ? `<h3>ما تقوله القراءات</h3><ul>${F.map(f => `<li class="${FK[f.kind] || ''}"><b>${esc(f.t)}</b>${AREA[f.area] ? ` <span class="tag">${esc(AREA[f.area][0])}</span>` : ''}<div class="dim">${esc(f.d)}</div></li>`).join('')}</ul>` : ''}
     ${flags.length ? `<h3>ملاحظات</h3><ul>${flags.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('')}</ul>` : !F.some(f => f.kind !== 'info') ? '<div class="ok">ما ظهرت ملاحظات خطيرة في القراءات المسجّلة.</div>' : ''}
-    ${r.analysis?.items?.length ? `<h3>أهم ما توصل له المحلّل</h3><ol>${r.analysis.items.slice(0, 4).map(it => `<li><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span><div class="dim">الأرجح: ${esc(AREA[it.causes[0]?.area]?.[0] || '')} — ${esc(it.causes[0]?.t || '')} (${Math.round((it.causes[0]?.p || 0) * 100)}%)</div></li>`).join('')}</ol>` : ''}</div>`;
+    ${items.some(it => !it.known) ? `<h3>أهم ما توصل له المحلّل</h3><ol>${items.filter(it => !it.known).slice(0, 4).map(it => `<li><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span><div class="dim">الأرجح: ${esc(AREA[it.causes[0]?.area]?.[0] || '')} — ${esc(it.causes[0]?.t || '')} (${Math.round((it.causes[0]?.p || 0) * 100)}%)</div></li>`).join('')}</ol>` : ''}</div>`;
 
   h += coverageHtml(r, (r.scans || []).at(-1) || r.final, nameOf0x);
 
@@ -221,7 +227,7 @@ function buildSessionReport(r) {
   if (r.analysis?.items?.length) {
     h += '<h2>تحليل الأعطال (ميكانيك · كهرباء · برمجة)</h2>';
     for (const sc of r.analysis.shared || []) h += `<div class="card warn">سبب مشترك محتمل: <b>${esc(sc.t)}</b> — ${esc(sc.why)}</div>`;
-    for (const it of r.analysis.items) {
+    for (const it of items) {
       const tot = Object.values(it.areas || {}).reduce((a, b) => a + b, 0) || 1;
       h += `<div class="card"><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span>${it.safety ? ' <span class="tag bad">سلامة</span>' : ''}
         <div class="bar">${Object.entries(it.areas || {}).filter(([, x]) => x > 0.01).map(([a, x]) => `<i style="width:${Math.round(x / tot * 100)}%;background:${AREA[a][1]}"></i>`).join('')}</div>

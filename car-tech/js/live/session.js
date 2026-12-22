@@ -6,7 +6,7 @@ import { startLive, stopLive, liveRunning, liveToken } from './poll.js';
 // the adapter is disconnected. Then it builds the full report. It is saved every 20 seconds, so a
 // locked phone or a closed page still leaves a report up to the last moment.
 import { bus, uid, keepAwake, toast, linreg } from '../common/util.js';
-import { app, snapshotScan, readSnapshot } from '../scan/core.js';
+import { app, snapshotScan, readSnapshot, noteProgram } from '../scan/core.js';
 import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
@@ -60,7 +60,7 @@ function start(reason = 'يدويًا') {
   const extra = enhancedFor(app.vehicle);
   if (extra) app.liveExtraRead = () => extra.readBatch(3);
   // each full scan of the session also reads who each computer is (part numbers, software, date) and every announced value once
-  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(app.vehicle, step, alive); step(1, 'قراءة كل القيم المتاحة مرة وحدة…'); const rows = await readSnapshot(alive); if (rec) rec.snap = { t: Date.now(), rows }; };
+  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); const who = () => identifyModules(app.vehicle, step, alive); await who(); await noteProgram(who); step(1, 'قراءة كل القيم المتاحة مرة وحدة…'); const rows = await readSnapshot(alive); if (rec) rec.snap = { t: Date.now(), rows }; };
   timers.push(setInterval(ensurePolling, 1500), setInterval(() => save(), 20000), setInterval(heartbeat, 1000));
   ensurePolling(); save();
   bus.emit('session', { state: 'rec' });

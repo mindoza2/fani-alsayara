@@ -12,6 +12,7 @@ import { loadBuild } from '../vehicle/builds.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
 import { groupOf, profileFor, makeRanges, bindApp } from '../makes/index.js';
+import { programOf, programChanges, mergeProgram, PROGRAM_LABEL } from '../vehicle/program.js';
 
 const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
 
@@ -225,7 +226,7 @@ export async function autoVin() {
       if (acro) { e.name = `${ACRO[acro] || 'كمبيوتر'} (${acro})`; e.conf = 'sure'; e.nameFromEcu = true; }
     }
   } catch (e) { console.warn(e); }
-  if (vin) await adoptVin(vin);
+  if (vin) { await adoptVin(vin); await noteProgram(async () => { app.mode09 = await app.obd.mode09(); }); }
   return vin;
 }
 // The VIN identifies the car: a different car starts with its own saved details (model, engine…),
@@ -252,6 +253,23 @@ export function setVehicle(v) {
   bus.emit('data');
 }
 
+// The car's programming next to what was saved for it. A difference is read again before it is believed
+// (one damaged reply must not cry «reprogrammed»); then it is written down with its date.
+export async function noteProgram(reread) {
+  const v = app.vehicle, old = v.program?.ecus, read = () => programOf(app.mode09, app.idents);
+  let now = read(); if (!v.vin || !Object.keys(now).length) return;
+  let ch = programChanges(old, now);
+  if (ch.length) { try { await reread(); } catch { return; } now = read(); const first = JSON.stringify(ch); ch = programChanges(old, now); if (JSON.stringify(ch) !== first) return; }
+  const program = { t: v.program?.t || Date.now(), seen: Date.now(), ecus: mergeProgram(old, now) };
+  setVehicle({ program, ...(ch.length ? { programLog: [...(v.programLog || []), { t: Date.now(), changes: ch }] } : {}) });
+  if (ch.length) toast(`برمجة السيارة تغيّرت عن آخر مرة: ${ch.map(c => `${PROGRAM_LABEL[c.what] || c.what} (${c.from} ← صار ${c.to})`).join('، ')}`, 'warn');
+}
+// The owner says a code is normal on this car (or takes it back).
+export function toggleKnown(code) {
+  const k = app.vehicle.known || [];
+  setVehicle({ known: k.includes(code) ? k.filter(c => c !== code) : [...k, code] });
+}
+
 /* ---------------- full scan ---------------- */
 const job_lost = e => /انقطع الاتصال|أُلغيت العملية/.test(e?.message || '');
 // Every full scan starts from zero: nothing from the previous scan leaks into the new result.
@@ -268,6 +286,7 @@ export async function fullScan({ modules = true, fullRange = false } = {}) {
       await readStdDtcs(step, 0.12); alive();
       step(0.38, 'قراءة الجاهزية (Readiness)…');
       app.readiness = await app.obd.readiness(); alive();
+      await readSinceClear(); alive();
       step(0.45, 'قراءة لقطة اللحظة (Freeze Frame)…');
       app.freeze = await app.obd.freezeFrame(); alive();
       step(0.52, 'قراءة نتائج الاختبارات الذاتية (Mode 6)…');
@@ -394,9 +413,10 @@ export const readFreeze = () => exclusive('قراءة لقطة اللحظة', as
 export const readMode06 = () => exclusive('قراءة نتائج Mode 6', async () => { try { app.mode06 = await app.obd.mode06(); } catch (e) { app.mode06 = { error: e.message, map: new Map() }; } });
 export const readReadiness = () => exclusive('قراءة الجاهزية', async () => {
   app.readiness = await app.obd.readiness();
-  const r = await app.obd.readPids([0x30, 0x31, 0x4e, 0x21]);
-  app.readyExtra = [...r.values()];
+  await readSinceClear();
 });
+// How long since the codes were cleared: warm-ups, distance, time; and the distance with the lamp on.
+async function readSinceClear() { const r = await app.obd.readPids([0x30, 0x31, 0x4e, 0x21]); app.readyExtra = [...r.values()]; }
 export const readVinNow = () => exclusive('قراءة رقم الهيكل', () => autoVin());
 
 /* ---------------- clearing ---------------- */
@@ -432,7 +452,7 @@ export async function clearVerified(list) {
       if (res[0].ok) {
         app.mode06 = null;
         try { app.freeze = await app.obd.freezeFrame(); } catch { app.freeze = new Map(); }
-        try { app.readiness = await app.obd.readiness(); } catch {}
+        try { app.readiness = await app.obd.readiness(); await readSinceClear(); } catch {}
       }
     }
     for (const e of mods) { const d = await app.mods.readDtcs(e.mod, app.vehicle); e.proto = d.proto || e.proto; e.dtcs.mfr = d.dtcs; e.readError = d.error || null; }

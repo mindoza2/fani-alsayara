@@ -239,6 +239,7 @@ details.acc .acc-body{padding:4px 14px 14px;border-top:1px solid var(--line)}
 .run-hist{padding-inline-start:18px;margin:0 0 8px}.run-hist li{margin:2px 0}
 .err-t{color:var(--rd)}.ok-t{color:var(--gr)}
 .verdict{border:1px solid var(--line2);border-radius:12px;padding:11px 12px;background:var(--bg1)}
+a.car-verdict{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin-top:16px;text-decoration:none}a.car-verdict b{flex:1 1 auto;font-size:16px}a.car-verdict .small{flex-basis:100%}
 label.chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 
 /* ---------- session recording ---------- */

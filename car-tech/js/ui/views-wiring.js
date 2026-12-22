@@ -10,7 +10,7 @@ import { circuitFor, getCircuit, CIRCUIT_LIST, chainCheck } from '../analysis/di
 import { wiringSvg, ROLE } from './widgets.js';
 import { params } from './nav.js';
 import { settings, saveSettings } from '../common/store.js';
-import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from '../makes/index.js';
+import { gmPlatform, gmCircuits, GM_LIST, gmCircuitFor, gmChecks, SRC, srcBadge, FUSES, RELAYS, GROUNDS, MODULES, DLC_PINS, moduleGrounds, moduleOf as moduleOfEcu } from '../makes/index.js';
 
 const connected = () => app.conn.ready;
 const KIND = { ecm: 'كمبيوتر', part: 'قطعة', fuse: 'فيوز', relay: 'مقاومة/ريليه', batt: 'بطارية', dlc: 'فيش الفحص' };
@@ -146,6 +146,8 @@ export function wiringView(c) {
     const it = (head, lines) => `<div class="wref-it"><div class="h">${head}</div>${lines.filter(Boolean).map(l => `<div class="small">${l}</div>`).join('')}</div>`;
     if (tab === 'fuses') body = `<div class="wref">${FUSES.filter(x => f(`${x.n} ${x.name} ${x.feeds} ${x.where}`)).map(x => it(`<b class="mono">${esc(x.name)} ${esc(x.n)}</b><span class="badge">${esc(x.a)}A</span><span class="sp"></span>${srcBadge(x.l)}`, [esc(x.feeds), `<span class="dim">${esc(short(x.where))}</span>`])).join('') || '<div class="dim small">لا نتائج</div>'}</div>
       <div class="small dim" style="margin-top:8px">الأرقام من مخطط 2012 بنزين، وتختلف قليلًا بين السنوات والديزل — طابقها مع الملصق داخل غطاء العلبة قبل السحب.</div>`;
+    if (tab === 'relays') body = `<div class="wref">${RELAYS.filter(x => f(`${x.name} ${x.feeds} ${x.by}`)).map(x => it(`<b class="mono">${esc(x.name)}</b><span class="sp"></span>${srcBadge(x.l)}`, [esc(x.feeds), `<span class="dim">${esc(x.by)}</span>`])).join('') || '<div class="dim small">لا نتائج</div>'}</div>
+      <div class="small dim" style="margin-top:8px">كلها في علبة فيوزات المكينة (دليل 2012). فحص سريع: بدّل الريليه مع واحد نفس الرقم من نفس العلبة.</div>`;
     if (tab === 'grounds') body = `<div class="wref">${GROUNDS.filter(x => f(`${x.g} ${x.loc} ${x.on}`)).map(x => it(`<b class="mono">${esc(x.g)}</b><span class="sp"></span>${srcBadge(x.l)}`, [esc(x.loc), `<span class="dim">عليها: ${esc(x.on)}</span>`])).join('') || '<div class="dim small">لا نتائج</div>'}</div>
       <div class="small dim" style="margin-top:8px">نقطة أرضي مرتخية أو صدئة تعطي قراءات غريبة في أكثر من كمبيوتر بنفس الوقت. فكّها ونظّفها وشدّها.</div>`;
     if (tab === 'modules') body = `<div class="wref">${MODULES.filter(m => f(`${m.ar} ${m.id} ${m.loc} ${m.net}`)).map(m => {
@@ -157,10 +159,10 @@ export function wiringView(c) {
     if (tab === 'dlc') body = `<div class="wref">${DLC_PINS.map(x => it(`<span class="badge">طرف ${x.p}</span><b>${esc(x.f)}</b>`, [`<span class="mono">${esc(x.col)} · دائرة ${esc(x.ckt)}</span>`, `<span class="dim">يروح إلى:</span> ${esc(x.to)}`, x.note ? `<span class="dim">${esc(x.note)}</span>` : ''])).join('')}</div>
       <div class="small dim" style="margin-top:8px">وظائف الأطراف ${srcBadge('std')} · الألوان والدوائر ${srcBadge('plat')}</div>`;
     return `<div class="card" style="margin-top:16px"><div class="card-head"><h2>مرجع كهرباء سيارتك</h2>${srcBadge('oem')}<span class="sp"></span>
-      <div class="seg" id="wTabs">${[['fuses', 'الفيوزات'], ['grounds', 'نقاط الأرضي'], ['modules', 'الكمبيوترات'], ['dlc', 'فيش الفحص']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
+      <div class="seg" id="wTabs">${[['fuses', 'الفيوزات'], ['relays', 'الريليهات'], ['grounds', 'نقاط الأرضي'], ['modules', 'الكمبيوترات'], ['dlc', 'فيش الفحص']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
       ${tab !== 'dlc' ? `<input id="wQ" type="search" placeholder="بحث… (مثال: ABS، G103، المكينة)" value="${esc(q)}" style="margin-bottom:10px">` : ''}
       <div id="wRef">${body}</div>
-      <div class="small dim" style="margin-top:8px">المصدر: مخطط المصنّع لسييرا 1500 ‏2012 — <a href="${SRC.power}" target="_blank" rel="noopener">توزيع الطاقة ↗</a> · <a href="${SRC.ground}" target="_blank" rel="noopener">توزيع الأرضي ↗</a> · <a href="${SRC.data}" target="_blank" rel="noopener">شبكات البيانات ↗</a></div></div>`;
+      <div class="small dim" style="margin-top:8px">المصدر: <a href="${SRC.manual}" target="_blank" rel="noopener">دليل المصنّع الكهربائي 2012 ↗</a> ومخطط المصنّع لسييرا 1500 ‏2012 — <a href="${SRC.power}" target="_blank" rel="noopener">توزيع الطاقة ↗</a> · <a href="${SRC.ground}" target="_blank" rel="noopener">توزيع الأرضي ↗</a> · <a href="${SRC.data}" target="_blank" rel="noopener">شبكات البيانات ↗</a></div></div>`;
   };
   const wireRef = () => {
     $$('[data-tab]', c).forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });

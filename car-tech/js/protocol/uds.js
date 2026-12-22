@@ -92,9 +92,10 @@ export class ModuleLayer {
       if (m?.neg && m.nrc === 0x11) { id.noUds = true; break; }
     }
     if (id.noUds) { // KWP / GMLAN identification
-      for (const t of [0x90, 0x97, 0xb4, 0xc1]) {
+      for (const t of [0x90, 0x97, 0xb0, 0xb4, 0xc1]) {
         const { m } = await this._req(mod, '1A' + hex2(t), 1500);
-        if (m && !m.neg && m.bytes[0] === 0x5a) id['1A' + hex2(t)] = ascii(m.bytes.slice(2)) || m.bytes.slice(2).map(hex2).join(' ');
+        if (m && !m.neg && m.bytes[0] === 0x5a) id['1A' + hex2(t)] = (t !== 0xb0 && ascii(m.bytes.slice(2))) || // B0 is one address byte, never text
+          m.bytes.slice(2).map(hex2).join(' ');
       }
     }
     return id;
@@ -267,7 +268,7 @@ export function moduleName(mod, lib, vehicle = {}) {
   if (hint) return { name: hint.name, conf: hint.conf || 'best', src: 'المكتبة المرجعية' };
   const sys = mod.ident?.[0xf197] || mod.ident?.['1A97'];
   if (sys) return { name: sys, conf: 'sure', src: 'اسم النظام كما أرسله الكمبيوتر' };
-  const byMaker = profileFor(vehicle).moduleName(mod.req, mod.ident?.[0xf187]);
+  const byMaker = profileFor(vehicle).moduleName(mod.req, mod.ident?.[0xf187], mod.ident);
   if (byMaker) return byMaker;
   if (mod.req >= 0x7e0 && mod.req <= 0x7e7) return { name: ['كمبيوتر المكينة (ECM)', 'كمبيوتر القير (TCM)'][mod.req - 0x7e0] || `كمبيوتر OBD #${mod.req - 0x7e0 + 1}`, conf: mod.req <= 0x7e1 ? 'best' : 'est', src: 'العنوان المعتاد في ISO 15765-4' };
   return { name: `كمبيوتر على العنوان 0x${hex3(mod.req)}`, conf: 'est', src: 'الاسم غير معروف — أضفه للمكتبة المرجعية' };
