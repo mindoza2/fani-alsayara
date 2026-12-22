@@ -1,8 +1,8 @@
 // Application state and high-level operations shared by all screens.
-import { bus, uid, hex3, toast, sleep, withTimeout } from '../common/util.js';
+import { bus, uid, hex2, hex3, toast, sleep, withTimeout } from '../common/util.js';
 import { Connection } from '../hw/elm.js';
 import { BleTransport, DemoTransport, bleSupport } from '../hw/transport.js';
-import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS } from '../protocol/obd.js';
+import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS, pidName } from '../protocol/obd.js';
 import { ModuleLayer, RANGES, moduleName } from '../protocol/uds.js';
 import { describeDtc, addLibraryCodes, setDtcMake } from '../analysis/dtcdb.js';
 import { trimAnalysis, addLibraryCircuits } from '../analysis/diag.js';
@@ -25,7 +25,7 @@ export const app = {
     const out = [];
     for (const e of this.ecus.values()) {
       for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => out.push({ code, kind: k, kindLabel: KIND[k], module: e.name, key: e.key }));
-      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: d.kind, kindLabel: KIND[d.kind] || d.kind, module: e.name, key: e.key, mfr: true, ftb: d.ftb, status: d.status }));
+      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: d.kind, kindLabel: KIND[d.kind] || d.kind, module: e.name, key: e.key, mfr: true, ftb: d.ftb, sub: d.sub, status: d.status }));
     }
     return out;
   },
@@ -359,14 +359,25 @@ export function finalizeStatuses() {
   bus.emit('data');
 }
 export function snapshotScan() {
-  const ecus = [...app.ecus.values()].map(e => ({ key: e.key, name: e.name, addr: e.addr, status: e.status, conf: e.conf, dtcs: e.dtcs || null, readError: e.readError || null, note: e.note || null }));
+  const ecus = [...app.ecus.values()].map(e => ({ key: e.key, name: e.name, addr: e.addr, status: e.status, conf: e.conf, dtcs: e.dtcs || null, readError: e.readError || null, note: e.note || null, proto: e.proto || null, pids: e.pids ? [...e.pids] : null }));
   const rd = [...app.readiness.entries()].map(([ecu, r]) => ({ ecu, ...r }));
   const ff = [...app.freeze.entries()].map(([ecu, f]) => ({ ecu, ...f }));
   const m6 = app.mode06?.map ? [...app.mode06.map.entries()].map(([ecu, rows]) => ({ ecu, rows })) : [];
   return {
     id: uid(), t: Date.now(), demo: app.demo, vehicle: { ...app.vehicle, vinInfo: undefined }, protocol: app.conn.elm?.info.protocolName, voltage: app.conn.voltage,
-    ecus, readiness: rd, freeze: ff, mode06: m6, dtcs: app.allDtcs().map(d => ({ code: d.code, kind: d.kind, module: d.module, text: describeDtc(d.code).text, ftb: d.ftb, status: d.status })), live: app.liveValues(),
+    ecus, readiness: rd, freeze: ff, mode06: m6, mode06Error: app.mode06?.error || null, dtcs: app.allDtcs().map(d => ({ code: d.code, kind: d.kind, module: d.module, text: describeDtc(d.code).text, ftb: d.ftb, sub: d.sub, status: d.status })), live: app.liveValues(),
   };
+}
+
+// Every value every standard computer announces, read once with its raw bytes — also the ones this app
+// cannot decode (they never reach the live loop). One that stays silent twice is kept with hex: null.
+export async function readSnapshot(alive = () => {}) {
+  const want = [...app.pidSupport].flatMap(([ecu, set]) => [...set].filter(p => p % 0x20 !== 0).map(pid => ({ ecu, pid })));
+  const pids = [...new Set(want.map(w => w.pid))].sort((a, b) => a - b);
+  const got = await app.obd.readPids(pids);
+  // an answer lost inside a group of six gets one more try alone
+  for (const pid of pids) if (want.some(w => w.pid === pid && !got.has(`${w.ecu}:${pid}`))) { alive(); for (const [k, v] of await app.obd.readPids([pid])) got.set(k, v); }
+  return want.map(({ ecu, pid }) => { const v = got.get(`${ecu}:${pid}`); return { ecu, pid, name: pidName(pid), text: v ? String(v.text) : null, unit: v?.unit || '', raw: !!v?.raw, hex: v ? v.bytes.map(hex2).join(' ') : null }; });
 }
 
 /* ---------------- quick reads (each one is a single exclusive operation) ---------------- */

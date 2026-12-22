@@ -6,12 +6,12 @@ import { startLive, stopLive, liveRunning, liveToken } from './poll.js';
 // the adapter is disconnected. Then it builds the full report. It is saved every 20 seconds, so a
 // locked phone or a closed page still leaves a report up to the last moment.
 import { bus, uid, keepAwake, toast, linreg } from '../common/util.js';
-import { app, snapshotScan } from '../scan/core.js';
+import { app, snapshotScan, readSnapshot } from '../scan/core.js';
 import { PIDS, pidName, chargeRange, combineReadiness, readinessStats } from '../protocol/obd.js';
 import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze, analysisCtx, AREA } from '../analysis/analyst.js';
-import { enhancedFor, identifyModules, resetEnhanced, enhancedSupported } from '../makes/index.js';
+import { enhancedFor, identifyModules, resetEnhanced, enhancedSupported, enhancedCoverage } from '../makes/index.js';
 import { computeStats, liveFindings } from '../analysis/session-findings.js';
 
 let rec = null, tok = null, timers = [], offs = [], wake = null, dirty = false, pauseTimer = null, beat = 0;
@@ -59,8 +59,8 @@ function start(reason = 'يدويًا') {
   resetEnhanced();
   const extra = enhancedFor(app.vehicle);
   if (extra) app.liveExtraRead = () => extra.readBatch(3);
-  // each full scan of the session also reads who each computer is (part numbers, software, date)
-  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(app.vehicle, step, alive); };
+  // each full scan of the session also reads who each computer is (part numbers, software, date) and every announced value once
+  app.afterScanHook = async (step, alive) => { step(0, 'قراءة هوية الكمبيوترات…'); await identifyModules(app.vehicle, step, alive); step(1, 'قراءة كل القيم المتاحة مرة وحدة…'); const rows = await readSnapshot(alive); if (rec) rec.snap = { t: Date.now(), rows }; };
   timers.push(setInterval(ensurePolling, 1500), setInterval(() => save(), 20000), setInterval(heartbeat, 1000));
   ensurePolling(); save();
   bus.emit('session', { state: 'rec' });
@@ -117,6 +117,7 @@ function onData() {
     if (d.module && !c.modules.includes(d.module)) c.modules.push(d.module);
     if (d.ftb != null) c.ftb = d.ftb;
     if (d.status != null) c.status = d.status;
+    if (d.sub != null && !(c.subs ||= []).includes(d.sub)) c.subs.push(d.sub);
   }
   for (const c of Object.values(rec.codes)) if (c.present && !present.has(c.code)) { c.present = false; c.gone.push(now); ev('code', `اختفى الكود ${c.code} من السيارة`, { code: c.code, kind: 'ok' }); }
   dirty = true;
@@ -136,7 +137,7 @@ function onScan({ running, label }) {
   ev('op', `انتهى: ${o?.label || 'عملية'}${o ? ` (${Math.round((Date.now() - o.t) / 1000)} ث)` : ''}`);
   if (app.lastScan && !rec.scans.some(s => s.t === app.lastScan.t)) {
     const s = app.lastScan;
-    rec.scans.push({ t: s.t, dtcs: s.dtcs, ecus: s.ecus, readiness: s.readiness, freeze: s.freeze, mode06: s.mode06, voltage: s.voltage, protocol: s.protocol, mode09: m09() });
+    rec.scans.push({ t: s.t, dtcs: s.dtcs, ecus: s.ecus, readiness: s.readiness, freeze: s.freeze, mode06: s.mode06, mode06Error: s.mode06Error, voltage: s.voltage, protocol: s.protocol, mode09: m09() });
     ev('scan', `فحص شامل: ${s.dtcs.length} عطل · ${s.ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length} كمبيوتر يرد`);
     if (app.idents?.length && !rec.idents) ev('op', `قُرئت هوية ${app.idents.length} كمبيوتر`);
     setTimeout(() => { if (rec && !app.busy) { snapState(rec); lastSnap = Date.now(); save(true); } }, 200);
@@ -171,12 +172,12 @@ function plain(r) { const { seen, ...o } = r; return o; }
 function snapState(r) {
   try {
     const snap = snapshotScan();
-    r.final = { dtcs: snap.dtcs, ecus: snap.ecus, readiness: snap.readiness, freeze: snap.freeze, mode06: snap.mode06, voltage: snap.voltage, live: snap.live, mode09: m09() };
+    r.final = { dtcs: snap.dtcs, ecus: snap.ecus, readiness: snap.readiness, freeze: snap.freeze, mode06: snap.mode06, mode06Error: snap.mode06Error, voltage: snap.voltage, live: snap.live, mode09: m09() };
     if (app.idents?.length) r.idents = app.idents;
     r.trims = app.trims?.() || r.trims || null;
     const a = analyze(analysisCtx(app, vehDisplacement()));
-    r.analysis = { plat: a.plat?.title || null, mods: a.mods, shared: a.shared, items: a.items.map(it => ({ title: it.title, codes: it.codes, safety: !!it.safety, areas: it.areas, causes: it.causes.slice(0, 5).map(c => ({ area: c.area, t: c.t, p: c.p, why: c.why })), evidence: it.evidence, path: it.path, loc: it.loc })) };
-    r.gmCount = enhancedSupported();
+    r.analysis = { plat: a.plat?.title || null, mods: a.mods, shared: a.shared, items: a.items.map(it => ({ title: it.title, codes: it.codes, safety: !!it.safety, areas: it.areas, causes: it.causes.map(c => ({ area: c.area, t: c.t, p: c.p, why: c.why })), evidence: it.evidence, path: it.path, loc: it.loc, tests: it.tree.filter(n => n.k !== 'end').map(n => `${n.t}${n.expect ? ` — المتوقع: ${n.expect}` : ''}`) })) };
+    r.gmCount = enhancedSupported(); r.enhanced = enhancedCoverage(app.vehicle);
     r.cyl = vehCylinders();
     r.findings = liveFindings(r, computeStats(r));
   } catch (e) { console.warn('session snapshot', e); }

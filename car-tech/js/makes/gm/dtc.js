@@ -13,6 +13,13 @@ const MASK = 0x5a;
 const isoStatus = s => (s & 0x02 ? 0x01 : 0) | (s & 0x40 ? 0x02 : 0) | (s & 0x10 ? 0x08 : 0) | (s & 0x08 ? 0x20 : 0) | (s & 0x80);
 const UNREAD = 'أعطاله غير مقروءة وليس معناها أنه سليم';
 
+// What the failure type byte means in GM's own table (it differs from SAE J2012: there 02 is a general signal
+// fault). Groups, 02 and 04: vehicleservicepros.com article 53089709; the rest: OBDScanner's ftb.json. Best effort,
+// the full table is not public, so any other value shows its group only.
+const SUB = { '00': 'بدون تفصيل', '01': 'لامس الكهرب', '02': 'لامس الأرضي', '03': 'الفولت تحت الحد', '04': 'سلك مقطوع', '07': 'الفولت فوق الحد', 29: 'نبضات قليلة', 39: 'عطل داخلي بالكمبيوتر' };
+const SUB_GROUP = ['كهربائي عام', 'كهربائي عام إضافي', 'تردد ونبضات', 'داخل الكمبيوتر', 'برمجة الكمبيوتر', 'حسابات ومقارنة', 'ميكانيكي', 'رسالة شبكة'];
+export const gmSubText = sub => { const t = SUB[sub] || SUB_GROUP[parseInt(String(sub)[0], 16)]; return t ? `${t} (أفضل جهد)` : ''; };
+
 async function readOnce(elm, mod) {
   const codesId = 0x500 | (mod.res & 0xff), mask = 0x7ff & ~(codesId ^ mod.res), cmd = `03A981${hex2(MASK)}00000000`;
   const out = { codes: [], complete: false, clean: true, nrc: null };

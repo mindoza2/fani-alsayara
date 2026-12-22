@@ -1,5 +1,5 @@
 import { decodeVin } from '../vehicle/vin.js';
-import { computeStats, liveFindings } from '../analysis/session-findings.js';
+import { computeStats, liveFindings, stateStats, STATES } from '../analysis/session-findings.js';
 // The full session report: everything recorded from the first scan until the adapter was
 // disconnected — summary, the drive, every code and when it came and went, the analysis of each
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
@@ -11,7 +11,7 @@ import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../ana
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { PIDS } from '../protocol/obd.js';
-import { enhancedPidInfo, enhancedTag, profileFor } from '../makes/index.js';
+import { enhancedPidInfo, enhancedTag, profileFor, subText } from '../makes/index.js';
 
 
 const CSS = `body{font-family:"IBM Plex Sans Arabic",Tahoma,sans-serif;background:#0a101a;color:#e6eefb;margin:0;padding:20px;line-height:1.6}
@@ -68,6 +68,46 @@ function chart(pts, t0, t1, col, unit) {
     <polyline points="${line.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6"/><text x="${W}" y="11" fill="#8394ad" font-size="10" text-anchor="end">${esc(n2(mx))} ${esc(unit || '')}</text><text x="${W}" y="${H - 22}" fill="#8394ad" font-size="10" text-anchor="end">${esc(n2(mn))}</text>${ticks}</svg>`;
 }
 
+// Which computers answered, whether their codes were really read, and what was asked for and never came.
+const ECU_ST = { ok: 'سليم', fault: 'فيه عطل', noresp: 'لا يرد', unreach: 'خارج الوصول', partial: 'قراءة محدودة' };
+function coverageHtml(r, scan, name) {
+  let h = '';
+  if (scan?.ecus?.length) h += `<h3>الكمبيوترات (آخر حالة)</h3><div class="card"><table><tr><th>الكمبيوتر</th><th>الحالة</th><th>الأكواد</th></tr>${scan.ecus.map(e => {
+    const cs = [...new Set([...['stored', 'pending', 'perm'].flatMap(k => e.dtcs?.[k] || []), ...(e.dtcs?.mfr || []).map(d => d.code)])];
+    const unread = e.readError || ['noresp', 'unreach'].includes(e.status);
+    const got = new Set(Object.values(r.series || {}).filter(s => 'std:' + s.ecu === e.key && typeof s.pid === 'number').map(s => s.pid));
+    const all = (e.pids || []).filter(p => p % 0x20 !== 0);
+    return `<tr><td>${esc(name(e.name))}${e.addr ? `<div class="dim"><bdi>${esc(e.addr)}</bdi></div>` : ''}${all.length ? `<div class="dim">يعلن ${all.length} قيمة، منها ${all.filter(p => got.has(p)).length} مسجّلة لايف</div>` : ''}${e.note ? `<div class="dim">${esc(e.note)}</div>` : ''}</td><td>${esc(ECU_ST[e.status] || e.status || '')}</td><td>${cs.length ? cs.map(c => `<span class="mono" style="display:inline-block">${esc(c)}</span>`).join(' ') : unread ? '' : 'ما فيه أكواد'}${unread ? `<div class="warn">${cs.length ? 'القائمة قد تكون ناقصة' : 'أعطاله غير مقروءة'}${e.readError ? ': ' + esc(e.readError) : ''}</div>` : ''}${e.proto ? `<div class="dim">طريقة القراءة: ${esc(e.proto)}</div>` : ''}</td></tr>`;
+  }).join('')}</table></div>`;
+  const names = st => (r.enhanced || []).filter(x => x.state === st).map(x => `${x.name} (${x.mod})`);
+  if (r.enhanced?.length) h += `<div class="card"><b>قراءات الصانع الخاصة</b>: ${names(true).length} ردّت من ${r.enhanced.length}${[[false, 'السيارة رفضتها أو ما ردّت'], [null, 'ما وصلها الدور قبل نهاية الجلسة']].map(([st, t]) => names(st).length ? `<div class="dim">${t} (${names(st).length}): ${esc(names(st).join('، '))}</div>` : '').join('')}</div>`;
+  return h && '<h2>تغطية القراءة — وش انقرأ ووش ما انقرأ</h2>' + h;
+}
+const pidHex = p => typeof p === 'number' ? '0x' + p.toString(16).toUpperCase().padStart(2, '0') : p;
+// Everything the computers announce, read once at the scan, raw bytes included.
+function snapHtml(r, who) {
+  const rows = r.snap?.rows || []; if (!rows.length) return '';
+  const lost = rows.filter(x => x.hex == null);
+  return `<h2>كل قيمة تعلنها السيارة وقت الفحص (${rows.length - lost.length} من ${rows.length})</h2><div class="card"><div class="dim">قراءة وحدة وقت الفحص ${rel(r.snap.t, r.t)}، مع البايتات الخام. اللي ما نعرف نفكّه مكتوب «خام».</div><table><tr><th>PID</th><th>القيمة</th><th>القراءة</th><th>الخام</th></tr>${rows.filter(x => x.hex != null).map(x => `<tr><td class="mono">${esc(pidHex(x.pid))}</td><td>${esc(x.name)}<div class="dim">${esc(who(x.ecu))}</div></td><td>${x.raw ? `<span class="dim">${[0x01, 0x41].includes(x.pid) ? 'مفكوكة في «الجاهزية»' : 'خام'}</span>` : `<bdi>${esc(x.text)} ${esc(x.unit)}</bdi>`}</td><td class="mono" style="white-space:normal">${esc(x.hex)}</td></tr>`).join('')}</table>${lost.length ? `<div class="warn">السيارة أعلنت عنها وما ردّت بمحاولتين: ${esc(lost.map(x => `${x.name} ${pidHex(x.pid)} (${who(x.ecu)})`).join('، '))}</div>` : ''}</div>`;
+}
+function statesHtml(r, order, label) {
+  const { secs, rows } = stateStats(r), st = Object.keys(STATES).filter(s => secs[s]); if (!st.length) return '';
+  const byK = new Map(rows.map(x => [x.k, x.by]));
+  return `<h2>القراءات حسب وضع المكينة</h2><div class="card"><div class="dim">المتوسط، وتحته أدنى وأعلى قيمة في نفس الوضع. حِمل قوي = 70% وفوق.</div><table><tr><th>القيمة</th>${st.map(s => `<th>${STATES[s]}<div class="dim">${dur(secs[s] * 1000)}</div></th>`).join('')}</tr>${order.filter(s => byK.has(s.k)).map(s => `<tr><td>${esc(label(s))} <span class="dim">${esc(s.unit)}</span></td>${st.map(x => { const b = byK.get(s.k)[x]; return b ? `<td class="mono">${n2(b.avg)}${b.min !== b.max ? `<div class="dim">${n2(b.min)}–${n2(b.max)}</div>` : ''}</td>` : '<td>—</td>'; }).join('')}</tr>`).join('')}</table></div>`;
+}
+// Every reading along the session as plain text, so a copied report still carries the curves. At most 120 steps
+// a reading: a step holding more than one value shows its lowest..highest, an unchanged step is left out.
+function seriesText(r, order, label, t0, t1) {
+  const step = Math.max(5000, Math.ceil((t1 - t0) / 120 / 1000) * 1000);
+  const lines = order.map(({ k }) => {
+    const s = r.series[k], bk = new Map(); let prev = null;
+    for (const [t, v] of s.pts) { const i = Math.floor((t - t0) / step), b = bk.get(i); if (s.text || !b) bk.set(i, [v, v]); else { b[0] = Math.min(b[0], v); b[1] = Math.max(b[1], v); } }
+    const out = []; for (const [i, [a, b]] of bk) { const x = s.text ? String(a) : a === b ? n2(a) : `${n2(a)}..${n2(b)}`; if (x !== prev) out.push(`${rel(t0 + i * step, t0)}=${x}`); prev = x; }
+    return `${pidHex(s.pid)} ${label(s)}${s.unit ? ` [${s.unit}]` : ''}: ${out.join(' ')}`;
+  });
+  return `<h2>كل القراءات مع الوقت (نص)</h2><div class="card"><div class="dim">كل ${step / 1000} ثانية: الوقت=القيمة، أو أدنى..أعلى إذا تحركت داخلها. الوقت اللي ما تغيّرت فيه القيمة ما ينكتب.</div><pre class="log">${esc(lines.join('\n'))}</pre></div>`;
+}
+
 // Catalyst codes: how the rear oxygen sensor behaved in the recording next to the front one, plus
 // the catalyst self-test result (a healthy converter keeps the rear sensor nearly flat).
 function catEvidence(r, codes) {
@@ -120,7 +160,7 @@ function buildSessionReport(r) {
   const codes = Object.values(r.codes || {});
   // fault type and status: saved with the code since plan 2; older sessions take them from the scans' maker entries
   const mfrOf = code => { for (const sc of [...(r.scans || [])].reverse()) for (const e of sc.ecus || []) { const d = (e.dtcs?.mfr || []).find(x => x.code === code); if (d) return d; } return {}; };
-  for (const c of codes) { const d = mfrOf(c.code); c.ftb ??= d.ftb; c.status ??= d.status; const dd = describeDtc(c.code); if (dd.conf !== 'est') c.text = dd.text; }
+  for (const c of codes) { const d = mfrOf(c.code); c.ftb ??= d.ftb; c.status ??= d.status; c.subs ??= d.sub != null ? [d.sub] : null; const dd = describeDtc(c.code); if (dd.conf !== 'est') c.text = dd.text; }
   const ecuNames = Object.fromEntries(((r.final?.ecus || (r.scans || []).at(-1)?.ecus) || []).filter(e => /^std:/.test(e.key || '')).map(e => [e.key.slice(4), e.name]));
   const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
@@ -150,6 +190,8 @@ function buildSessionReport(r) {
     ${flags.length ? `<h3>ملاحظات</h3><ul>${flags.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('')}</ul>` : !F.some(f => f.kind !== 'info') ? '<div class="ok">ما ظهرت ملاحظات خطيرة في القراءات المسجّلة.</div>' : ''}
     ${r.analysis?.items?.length ? `<h3>أهم ما توصل له المحلّل</h3><ol>${r.analysis.items.slice(0, 4).map(it => `<li><b>${esc(it.title)}</b> <span class="mono dim">${esc(it.codes.join(' '))}</span><div class="dim">الأرجح: ${esc(AREA[it.causes[0]?.area]?.[0] || '')} — ${esc(it.causes[0]?.t || '')} (${Math.round((it.causes[0]?.p || 0) * 100)}%)</div></li>`).join('')}</ol>` : ''}</div>`;
 
+  h += coverageHtml(r, (r.scans || []).at(-1) || r.final, nameOf0x);
+
   // ---------- 2. the drive ----------
   const ser = pid => (r.series ? Object.values(r.series).filter(s => s.pid === pid && !s.text).sort((a, b) => (b.ecu === '7E8') - (a.ecu === '7E8') || b.pts.length - a.pts.length)[0] : null);
   h += '<h2>المشوار</h2><div class="card">';
@@ -173,7 +215,7 @@ function buildSessionReport(r) {
 
   // ---------- 3. codes ----------
   h += '<h2>الأعطال خلال الجلسة</h2>';
-  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : `<div class="card ok">${esc(noFaultText(((r.scans || []).at(-1) || r.final)?.ecus, 'ما ظهر أي كود عطل خلال الجلسة'))}.</div>`;
+  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.subs?.length ? `<div class="dim">${esc(c.subs.map(x => subText(v, x)).join('، '))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : `<div class="card ok">${esc(noFaultText(((r.scans || []).at(-1) || r.final)?.ecus, 'ما ظهر أي كود عطل خلال الجلسة'))}.</div>`;
 
   // ---------- 4. analysis ----------
   if (r.analysis?.items?.length) {
@@ -185,7 +227,7 @@ function buildSessionReport(r) {
         <div class="bar">${Object.entries(it.areas || {}).filter(([, x]) => x > 0.01).map(([a, x]) => `<i style="width:${Math.round(x / tot * 100)}%;background:${AREA[a][1]}"></i>`).join('')}</div>
         <table><tr><th>السبب</th><th>الزاوية</th><th>الترجيح</th></tr>${it.causes.map(c => `<tr><td>${esc(c.t)}${c.why ? `<div class="dim">${esc(c.why)}</div>` : ''}</td><td>${esc(AREA[c.area]?.[0] || '')}</td><td>${Math.round(c.p * 100)}%</td></tr>`).join('')}</table>
         ${(() => { const ev = [...new Set([...(it.evidence || []), ...catEvidence(r, it.codes)])]; return ev.length ? `<div class="dim" style="margin-top:6px">الأدلة: ${esc(ev.join(' · '))}</div>` : ''; })()}
-        ${it.path?.length ? `<div class="dim">الدائرة${it.loc ? ` (${esc(it.loc)})` : ''}: ${esc(it.path.map(p => p.pin && p.pin !== p.label ? `${p.label} = ${p.pin}` : p.label).join(' · '))}</div>` : ''}</div>`;
+        ${it.path?.length ? `<div class="dim">الدائرة${it.loc ? ` (${esc(it.loc)})` : ''}: ${esc(it.path.map(p => p.pin && p.pin !== p.label ? `${p.label} = ${p.pin}` : p.label).join(' · '))}</div>` : ''}${it.tests?.length ? `<details><summary>خطوات الفحص على السيارة (${it.tests.length})</summary><ol class="dim">${it.tests.map(x => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}</div>`;
     }
     h += '<div class="dim">النسب ترجيحية؛ الحكم النهائي من الفحص على السيارة («ابدأ الفحص على السيارة» في محلّل الأعطال).</div>';
   }
@@ -203,11 +245,14 @@ function buildSessionReport(r) {
     h += `<tr><td>${esc(nameOf(s))} <span class="dim">${esc(s.unit)}</span>${s.gm ? ` <span class="tag">${s.lufi ? 'لوفي' : enhancedTag(s)} · ${s.conf === 'best' ? 'موثّقة' : 'تقديرية'}</span>` : ''}<div class="dim">${esc(who(s.ecu))} · ${s.n} عينة${descOf(s) ? ' — ' + esc(descOf(s)) : ''}${s.pid === 0x42 && s.range?.rvc ? ' — نظام الشحن RVC: 12.6–13.1V على البطارية بدون أحمال طبيعي' : ''}</div></td><td class="mono">${n2(s.min)}–${n2(s.max)}</td><td class="mono">${n2(s.avg)}</td><td class="mono">${n2(s.last)}</td><td class="mono">${rangeOf(s)}</td><td>${j}</td></tr>`;
   }
   h += '</table></div>';
+  h += snapHtml(r, who) + statesHtml(r, all, label);
   const order = new Map((S.series || []).map((x, k) => [x.k, k]));
   const numeric = Object.entries(r.series || {}).filter(([k, s]) => !s.text && s.pts.length > 1 && order.has(k)).sort((a, b) => order.get(a[0]) - order.get(b[0])).map(([, s]) => s);
   const moving = numeric.filter(s => s.pts.some(p => p[1] !== s.pts[0][1])), still = numeric.filter(s => !moving.includes(s));
   if (moving.length) h += `<h2>الرسوم — كل قيمة على مدى الجلسة</h2><div class="charts">${moving.map((s, k) => `<div class="ch"><div class="dim">${esc(label(s))}</div>${chart(s.pts, t0, t1, COLORS[k % COLORS.length], s.unit)}</div>`).join('')}</div>`;
   if (still.length) h += `<div class="card dim">قيم ما تغيّرت طول الجلسة: ${still.map(s => `${esc(nameOf(s))}${s.ecu !== '7E8' ? ` (${esc(who(s.ecu))})` : ''} = <span class="mono">${n2(s.pts[0][1])} ${esc(s.unit)}</span>`).join(' · ')}</div>`;
+
+  if (r.series && all.length) h += seriesText(r, all, label, t0, t1);
 
   // ---------- time table of the key values ----------
   const cols = [[0x0c, 'الدوران'], [0x0d, 'السرعة'], [0x05, 'الحرارة'], [0x04, 'الحِمل'], [0x07, 'خلطة ب1'], [0x09, 'خلطة ب2'], [0x10, 'MAF'], [0x0e, 'الشرارة'], ['221470', 'ضغط الزيت'], ['221940', 'حرارة القير'], ['22199A', 'الغيار']]
@@ -256,19 +301,21 @@ function buildSessionReport(r) {
   const lastScan = scans[scans.length - 1] || r.final;
   for (const s of scans) h += `<div class="card"><b>فحص ${rel(s.t, t0)}</b> — ${s.dtcs.length} عطل${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
   if (lastScan) {
-    h += `<h3>الكمبيوترات (آخر حالة)</h3><div class="card"><table><tr><th>الكمبيوتر</th><th>العنوان</th><th>الحالة</th><th>الأكواد</th></tr>${(lastScan.ecus || []).map(e => { const cs = [...['stored', 'pending', 'perm'].flatMap(k => (e.dtcs?.[k] || [])), ...(e.dtcs?.mfr || []).map(d => d.code)]; return `<tr><td>${esc(nameOf0x(e.name))}</td><td class="mono">${esc(e.addr || '')}</td><td>${esc({ ok: 'سليم', fault: 'فيه عطل', noresp: 'لا يرد', unreach: 'خارج الوصول', partial: 'قراءة محدودة' }[e.status] || e.status || '')}</td><td class="mono">${esc([...new Set(cs)].join(' '))}</td></tr>`; }).join('')}</table></div>`;
     const rd = (lastScan.readiness || []).filter(x => x && Array.isArray(x.mons));
     if (rd.length) {
       const a = combineReadiness(rd.map(x => [x.ecu, x])), st = readinessStats(a);
       h += `<h3>الجاهزية (اختبارات الانبعاثات)</h3><div class="card">لمبة المكينة: ${a.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}${a.dtcCount != null ? ` · عدد الأكواد حسب الكمبيوتر: ${Number(a.dtcCount) || 0}` : ''} · المكتمل ${st.ready}/${st.total}${st.notReady.length ? ` · غير جاهز: ${esc(st.notReady.map(x => x.name).join('، '))}` : ''}</div>`;
-      for (const x of rd) h += `<div class="card"><b>${esc(x.ecu)}</b>${x.mil != null ? ` — اللمبة ${x.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}` : ''}<table>${x.mons.map(mo => `<tr><td>${esc(mo.name)}</td><td>${!mo.sup ? '<span class="dim">غير موجود</span>' : mo.ready ? '<span class="ok">مكتمل</span>' : '<span class="warn">غير مكتمل</span>'}</td></tr>`).join('')}</table></div>`;
+      for (const x of rd) h += `<div class="card"><b>${esc(x.ecu)}</b>${x.mil != null ? ` — اللمبة ${x.mil ? '<span class="bad">مضاءة</span>' : '<span class="ok">مطفأة</span>'}` : ''}<table>${x.mons.map(mo => `<tr><td>${esc(mo.name)}</td><td>${!mo.sup ? '<span class="dim">غير موجود</span>' : mo.ready ? '<span class="ok">مكتمل</span>' : '<span class="warn">غير مكتمل</span>'}</td><td class="dim">${((c) => !c?.sup ? '' : c.ready ? 'هذه الدورة: مكتمل' : 'هذه الدورة: غير مكتمل')(x.cycle?.mons?.find(y => y.name === mo.name))}</td></tr>`).join('')}</table></div>`;
     }
     const ff = (lastScan.freeze || []).filter(f => f.items?.length);
     if (ff.length) h += `<h3>لقطة اللحظة (Freeze Frame)</h3>${ff.map(f => `<div class="card"><b>${esc(f.dtc || 'بدون كود محدد')}</b> <span class="mono dim">${esc(f.ecu)}</span><table>${f.items.map(i => `<tr><td>${esc(i.name)}</td><td class="mono">${esc(i.text)} ${esc(i.unit || '')}</td></tr>`).join('')}</table></div>`).join('')}`;
+    const noFf = (lastScan.freeze || []).filter(f => f.none);
+    if (noFf.length) h += `<div class="card dim">لقطة اللحظة: ما فيه لقطة محفوظة في ${esc(noFf.map(f => who(f.ecu)).join('، '))}.</div>`;
+    if (lastScan.mode06Error) h += `<div class="card warn">نتائج الاختبارات الذاتية (Mode 6) ما انقرت: ${esc(lastScan.mode06Error)}</div>`;
     const m6 = (lastScan.mode06 || []).flatMap(x => (x.rows || []).map(row => ({ ...row, ecu: x.ecu })));
     if (m6.length) {
       // a test that has not run since the codes were cleared reads all zeros — that is not a pass
-      const row = x => { const st = m6State(x), [c, t] = M6_LABEL[st]; return `<tr><td>${esc(x.midName || '')} ${esc(x.tidName || '')}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.value)} ${esc(x.unit || '')}`}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.min)}–${n2(x.max)}`}</td><td><span class="${c}">${t}</span>${st === 'fail' && x.mid >= 0x35 && x.mid <= 0x38 && m.noVVT ? '<div class="dim">المكينة المركّبة ما فيها VVT: النظام مو موجود في المكينة المركّبة — المعايرة لازم تلغيه</div>' : ''}</td></tr>`; };
+      const row = x => { const st = m6State(x), [c, t] = M6_LABEL[st]; return `<tr><td>${esc(x.midName || '')} ${esc(x.tidName || '')}<div class="dim">${esc(who(x.ecu))}</div></td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.value)} ${esc(x.unit || '')}`}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.min)}–${n2(x.max)}`}</td><td><span class="${c}">${t}</span>${st === 'fail' && x.mid >= 0x35 && x.mid <= 0x38 && m.noVVT ? '<div class="dim">المكينة المركّبة ما فيها VVT: النظام مو موجود في المكينة المركّبة — المعايرة لازم تلغيه</div>' : ''}</td></tr>`; };
       const real = m6.filter(x => ['pass', 'fail'].includes(m6State(x))), rest = m6.filter(x => !real.includes(x));
       const nf = real.filter(x => m6State(x) === 'fail').length, nr = rest.filter(x => m6State(x) === 'notrun').length;
       h += `<h3>نتائج الاختبارات الذاتية (Mode 6)</h3><div class="card"><div>${real.length} اختبار اشتغل: ${nf ? `<span class="bad">${nf} راسب</span>` : '<span class="ok">كلها ناجحة</span>'}${nr ? ` · <span class="warn">${nr} ما اشتغل بعد</span> (الكمبيوتر ما أعاد الاختبار من آخر مسح للأكواد)` : ''}</div>`;

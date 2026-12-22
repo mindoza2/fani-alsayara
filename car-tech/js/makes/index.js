@@ -26,6 +26,10 @@ export const enhancedTag = s => enhancedOf(s)?.tag || '';
 export const enhancedLabel = s => enhancedOf(s)?.label || '';
 // The car's own manufacturer readings; any car gets the reader when Lufi files were imported (they carry their own addresses).
 export const enhancedFor = v => profileFor(v).enhanced || (lufiCount() ? gm.enhanced : null);
+// Every maker reading of this car: did it answer (true), refuse or stay silent (false), or was its turn never reached (null)?
+export const enhancedCoverage = v => enhancedFor(v)?.coverage() || [];
+// The sub-type byte of a code read with the maker's own request. Its table is not the standard (SAE) one.
+export const subText = (v, sub) => `الرمز الفرعي ${sub}${(t => t ? ' = ' + t : '')(profileFor(v).subText?.(sub))}`;
 export const resetEnhanced = () => PROFILES.forEach(p => p.enhanced?.reset());
 export const enhancedSupported = () => PROFILES.reduce((n, p) => n + (p.enhanced?.supported() || 0), 0);
 // Identification: GM $1A identifiers only on GM cars; every car gets the standard UDS ones.

@@ -1,7 +1,7 @@
 // General Motors (Chevrolet, GMC, Cadillac, Buick).
 import generic from '../generic.js';
 import * as enhanced from './enhanced.js';
-import { readGmDtcs } from './dtc.js';
+import { readGmDtcs, gmSubText } from './dtc.js';
 
 // GM full-size trucks and SUVs (GMT900, 2007–2013): the 8th character of the VIN is the engine.
 // Only the codes confirmed for those years; anything else stays unknown. Source: GM VIN decoder charts; confidence: sure.
@@ -29,8 +29,9 @@ export default {
   // GMLAN high-speed diagnostic addresses (responses at +0x400). Confidence: best effort.
   addressRanges: [{ id: 'gmlan', name: 'نطاق GMLAN عالي السرعة 240–25F (رد 640–65F)', from: 0x240, to: 0x25f, off: 0x400, conf: 'best', quick: true }],
   readDtcs: readGmDtcs,
+  subText: gmSubText,
   // Body computers on the single-wire GMLAN (DLC pin 1): an ELM327 cannot talk on it.
   unreachable: [{ key: 'unreach:swcan', status: 'unreach', name: 'شبكة GMLAN منخفضة السرعة (طرف 1)', conf: 'best', note: 'سيارات GM تستخدم شبكة سلك واحد على الطرف 1 لبعض الكمبيوترات. محوّل ELM327 لا يصل لهذا الطرف، فالكمبيوترات عليها خارج الوصول.' }],
   // Mode $22 readings and GMLAN identification.
-  enhanced: { tag: 'GM', label: 'جنرال موتورز', readBatch: enhanced.readGmBatch, pidInfo: enhanced.gmPidInfo, order: enhanced.gmOrder, reset: enhanced.resetGm, supported: enhanced.gmSupported, identify: enhanced.identify },
+  enhanced: { tag: 'GM', label: 'جنرال موتورز', readBatch: enhanced.readGmBatch, pidInfo: enhanced.gmPidInfo, order: enhanced.gmOrder, reset: enhanced.resetGm, supported: enhanced.gmSupported, coverage: enhanced.gmCoverage, identify: enhanced.identify },
 };

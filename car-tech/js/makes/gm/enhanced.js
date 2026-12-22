@@ -98,6 +98,7 @@ export async function readGmBatch(max = 3) {
   return out;
 }
 export const gmSupported = () => table().filter(p => sup.get(key(p)) === true && cylOk(p)).length;
+export const gmCoverage = () => table().filter(cylOk).map(p => ({ name: p.n, mod: p.m, state: sup.get(key(p)) ?? null }));
 export function resetGm() { sup.clear(); fails.clear(); zeros.clear(); cursor = 0; rot = 0; }
 
 /* ---------------- identification ---------------- */

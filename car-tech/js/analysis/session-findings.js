@@ -87,6 +87,36 @@ export function computeStats(r) {
   return S;
 }
 
+// The same readings split by what the engine was doing, as a technician compares them.
+export const STATES = { off: 'المكينة طافية', cold: 'خمول بارد', idle: 'خمول حار', rev: 'تدويس وهي واقفة', cruise: 'سير عادي', load: 'حِمل قوي' };
+export function stateStats(r) {
+  const rpm = byPid(r, 0x0c), spd = byPid(r, 0x0d), ect = byPid(r, 0x05) || byPid(r, 0x67), ld = byPid(r, 0x04);
+  const secs = {}, rows = [];
+  if (!rpm) return { secs, rows };
+  const stateAt = t => {
+    const n = at(rpm, t); if (n == null) return null;
+    if (n < 100) return 'off';
+    if (n < 400) return null; // cranking or stalling
+    if ((at(ld, t) ?? 0) >= 70) return 'load';
+    if ((at(spd, t) ?? 0) >= 3) return 'cruise';
+    return n >= 1200 ? 'rev' : (at(ect, t, 60000) ?? 90) < 70 ? 'cold' : 'idle';
+  };
+  for (const [k, s] of Object.entries(r.series || {})) {
+    if (s.text) continue;
+    const by = {};
+    s.pts.forEach(([t, v], i) => {
+      const st = stateAt(t); if (!st) return;
+      // a value is stored when it changes: each one counts for as long as it lasted
+      const w = Math.min(15000, Math.max(1, (s.pts[i + 1]?.[0] ?? t + 1000) - t)) / 1000;
+      const b = by[st] ||= { min: v, max: v, sum: 0, w: 0 };
+      b.min = Math.min(b.min, v); b.max = Math.max(b.max, v); b.sum += v * w; b.w += w;
+    });
+    for (const [st, b] of Object.entries(by)) { b.avg = b.sum / b.w; if (s === rpm) secs[st] = b.w; }
+    if (Object.keys(by).length) rows.push({ k, by });
+  }
+  return { secs, rows };
+}
+
 /* ------------------------------ what the readings say ------------------------------ */
 // Findings from the recorded values themselves (no fault code needed): warm-up, charging, an
 // adapter whose voltage is frozen, codes cleared a moment ago, misfire counts, gaps in the reading.
