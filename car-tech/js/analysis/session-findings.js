@@ -11,6 +11,7 @@ function at(s, t, win = 15000) { // value of a series at time t (last point befo
   return k >= 0 && t - s.pts[k][0] <= win ? s.pts[k][1] : null;
 }
 const spanOf = v => v.length ? maxOf(v) - minOf(v) : 0;
+const startsOf = rpm => { const s = (rpm?.pts || []).filter((p, i, a) => i && p[1] > 400 && a[i - 1][1] <= 400).map(p => p[0]); return t => s.some(x => t >= x && t - x < 5000); };
 export function computeStats(r) {
   const S = { dur: (r.tEnd || Date.now()) - r.t };
   const spd = byPid(r, 0x0d), rpm = byPid(r, 0x0c), ect = byPid(r, 0x05) || byPid(r, 0x67), rt = byPid(r, 0x1f), dclr = byPid(r, 0x31);
@@ -47,19 +48,22 @@ export function computeStats(r) {
   if (rt) { S.rtFirst = rt.pts[0][1]; S.rtLast = rt.pts.at(-1)[1]; }
   if (ect) { S.maxEct = maxOf(ect.pts.map(p => p[1])); S.hotSec = 0; for (let i = 1; i < ect.pts.length; i++) { const dt = (ect.pts[i][0] - ect.pts[i - 1][0]) / 1000; if (dt > 0 && dt <= 15 && ect.pts[i - 1][1] > 108) S.hotSec += dt; } }
   const engineOn = t => { const x = at(rpm, t); if (x != null) return x > 400; const g = S.gaps.find(g => t >= g[0] && t <= g[1]); return g && g[2] ? true : null; };
+  // the first seconds after a start (the starter's voltage dip, the flare to ~1500 rpm) are neither charging nor idling
+  const starting = startsOf(rpm);
+  const settled = t => engineOn(t) === true && !starting(t);
   // battery: the adapter's reading — unless it never moved while the engine computer's did
   const ecmV = byPid(r, 0x42, '7E8') || byPid(r, 0x42);
   const ad = (r.volt || []).filter(p => !p[2] || p[2] === 'adapter').map(p => p[1]);
   S.atrvFlat = r.voltFrozen || (ad.length >= 8 && spanOf(ad) < 0.05 && ecmV && spanOf(ecmV.pts.map(p => p[1])) >= 0.15) ? (ad.at(-1) ?? null) : null;
   const vsrc = S.atrvFlat != null && ecmV ? ecmV.pts.map(p => [p[0], p[1]]) : (r.volt || []).filter(p => !(S.atrvFlat != null && (!p[2] || p[2] === 'adapter')));
-  S.vFrom = S.atrvFlat != null ? 'ecm' : 'adapter';
+  S.vFrom = S.atrvFlat != null || (vsrc.length && vsrc.every(p => p[2] === 'ecm')) ? 'ecm' : 'adapter';
   const vRun = [], vOff = [];
-  for (const [t, v] of vsrc) { const on = engineOn(t); if (on === true) vRun.push(v); else if (on === false) vOff.push(v); }
+  for (const [t, v] of vsrc) { if (settled(t)) vRun.push(v); else if (engineOn(t) === false) vOff.push(v); }
   if (vRun.length) { S.vRunMin = minOf(vRun); S.vRunMax = maxOf(vRun); S.vRunAvg = vRun.reduce((a, b) => a + b, 0) / vRun.length; }
   if (vOff.length) { S.vOffMin = minOf(vOff); S.vOffMax = maxOf(vOff); }
   // the engine computer's supply while running, and whether it sank over the session
   if (ecmV) {
-    const P = ecmV.pts.filter(p => engineOn(p[0]) === true);
+    const P = ecmV.pts.filter(p => settled(p[0]));
     if (P.length >= 5) {
       const v = P.map(p => p[1]);
       S.ecmV = { min: minOf(v), max: maxOf(v), avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length, ecu: ecmV.ecu };
@@ -75,8 +79,10 @@ export function computeStats(r) {
     const v = s.pts.map(p => p[1]); if (!v.length) return null;
     let rg = PIDS[s.pid]?.[7] || (s.gm ? enhancedPidInfo(s)?.rg : null); let bad = 0, warn = 0, n = 0;
     if (s.pid === 0x42) { const cr = chargeRange(r.vehicle, s.ecu); rg = { ok: cr.ok, warn: cr.warn, when: 'running', rvc: cr.rvc }; }
+    // coolant is judged from the moment it first reaches its range: on the way up it is only warming
+    const from = rg && [0x05, 0x67].includes(s.pid) ? s.pts.find(p => p[1] >= rg.ok[0])?.[0] ?? Infinity : 0;
     if (rg) for (const [t, x] of s.pts) {
-      if (rg.when === 'running' && engineOn(t) !== true) continue;
+      if (t < from || (rg.when === 'running' && !settled(t))) continue;
       if (rg.when === 'warm' && (!((at(ect, t) ?? 0) > 75) || engineOn(t) === false)) continue;
       n++;
       if (x < rg.warn[0] || x > rg.warn[1]) bad++; else if (x < rg.ok[0] || x > rg.ok[1]) warn++;
@@ -93,10 +99,11 @@ export function stateStats(r) {
   const rpm = byPid(r, 0x0c), spd = byPid(r, 0x0d), ect = byPid(r, 0x05) || byPid(r, 0x67), ld = byPid(r, 0x04);
   const secs = {}, rows = [];
   if (!rpm) return { secs, rows };
+  const starting = startsOf(rpm);
   const stateAt = t => {
     const n = at(rpm, t); if (n == null) return null;
     if (n < 100) return 'off';
-    if (n < 400) return null; // cranking or stalling
+    if (n < 400 || starting(t)) return null; // cranking, starting or stalling
     if ((at(ld, t) ?? 0) >= 70) return 'load';
     if ((at(spd, t) ?? 0) >= 3) return 'cruise';
     return n >= 1200 ? 'rev' : (at(ect, t, 60000) ?? 90) < 70 ? 'cold' : 'idle';
@@ -150,7 +157,7 @@ export function liveFindings(r, S = computeStats(r)) {
   if (S.ecmV) {
     const e = S.ecmV, rvc = chargeRange(r.vehicle, e.ecu).rvc, sink = e.slope10 != null && e.slope10 < -0.12 && e.lastAvg < e.firstAvg - 0.15;
     if (sink) out.push({ kind: 'bad', area: 'elec', t: `الفولت ينزل مع الوقت والمكينة شغالة (من ${n2(e.firstAvg)} إلى ${n2(e.lastAvg)} فولت)`, d: `خلال ${mins(e.spanMin * 60)} نزل تقريبًا ${n2(-e.slope10)} فولت كل 10 دقائق — الدينمو ما يغطي الأحمال: افحص سير الدينمو وأطرافه والأرضي، ثم الدينمو نفسه.` });
-    else if (rvc) out.push({ kind: e.avg < 12.3 ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, d: `${e.avg < 12.3 ? 'أقل من المتوقع حتى لنظام RVC' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (وضع الشحن في RVC: البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود في نظام RVC (من 12.5 إلى 13.1 فولت على البطارية، والكمبيوتر يقرا أقل بشوي)'}${e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : ''}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — لازم يرتفع بين 13.9 و 14.5 فولت.` });
+    else if (rvc) out.push({ kind: e.avg < 12.3 ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, d: `${e.avg < 12.3 ? 'أقل من المتوقع حتى لنظام RVC' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (وضع الشحن في RVC: البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود في نظام RVC (من 12.5 إلى 13.1 فولت على البطارية، والكمبيوتر يقرا أقل بشوي)'}${e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : ''}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — ${e.avg >= 13.4 ? 'لازم يثبت فوق 13.5 فولت وما ينزل مع الأحمال' : 'لازم يرتفع بين 13.9 و 14.5 فولت'}.` });
     else if (e.avg < 13.2) out.push({ kind: 'bad', area: 'elec', t: `الشحن ضعيف: متوسط ${n2(e.avg)} فولت والمكينة شغالة`, d: 'المتوقع من 13.5 إلى 14.8 فولت. افحص سير الدينمو وأطرافه والأرضي ثم الدينمو.' });
     else out.push({ kind: 'info', area: 'elec', t: `شحن طبيعي: بين ${n2(e.min)} و ${n2(e.max)} فولت والمكينة شغالة (متوسط ${n2(e.avg)})`, d: 'المتوقع للسيارات بدون شحن ذكي: بين 13.5 و 14.8 فولت، حسب كمبيوتر المكينة.' });
   }
@@ -206,7 +213,7 @@ export function liveFindings(r, S = computeStats(r)) {
       const avg = ir.reduce((a, b) => a + b, 0) / ir.length, sd = Math.sqrt(ir.reduce((a, b) => a + (b - avg) ** 2, 0) / ir.length);
       const sp = spk ? spk.pts.filter(([t]) => idleAt(t) && (at(rpmS, t) ?? 0) > 400).map(p => p[1]) : [];
       const spkSpan = sp.length >= 10 ? spanOf(sp) : 0, lo = minOf(ir);
-      if (sd > 20 || spkSpan > 12 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(maxOf(ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(minOf(sp))} و ${n1(maxOf(sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
+      if (sd > 20 || spkSpan > 15 || lo < 600) out.push({ kind: 'warn', area: 'mech', t: `الخمول يتذبذب: بين ${n1(lo)} و ${n1(maxOf(ir))} لفة`, d: `الانحراف المعياري ${n1(sd)} لفة${sp.length >= 10 ? `، والشرارة تتحرك بين ${n1(minOf(sp))} و ${n1(maxOf(sp))} درجة` : ''}، وأقل دوران عند الوقوف ${n1(lo)}. الكمبيوتر يطارد الخمول بالشرارة؛ الأسباب الشائعة: تسريب هواء، بوابة متّسخة، أو خمول واطي في البرمجة (خصوصًا بعد السواب).` });
     }
     // a load that comes back at regular intervals at idle (compressor, fan): MAF peaks
     const maf = ser(0x10), ld = ser(0x04), mp = ser(0x0b);

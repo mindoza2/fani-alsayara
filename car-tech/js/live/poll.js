@@ -17,6 +17,8 @@ export function startLive({ fast = [], slow = [], onTick = () => {}, rateMs = 0 
     while (!token.stop) {
       const st = app.conn.state;
       if (st === 'off' || st === 'err') break;
+      // the loop this one replaced may still have a poll on the wire: two at once mix each other's addressing
+      const prev = liveTick; if (prev) { await prev.catch(() => {}); if (liveTick === prev) liveTick = null; continue; }
       if (!app.conn.ready || app.busy) { await sleep(400); continue; }
       const t0 = Date.now();
       // while a session is being recorded, every fifth poll also reads the car's other values. Asked for each time:

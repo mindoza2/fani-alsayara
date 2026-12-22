@@ -20,7 +20,7 @@ const P = (mod, did, n, u, f, l = 'est', extra = {}) => ({ ...mod, did, n, u, f,
 export const GM_PIDS = [
   P(ECM, 0x1470, 'ضغط زيت المكينة', 'kPa', b => b[0] * 4, 'best', { rg: { ok: [100, 700], warn: [60, 800], when: 'running' }, d: 'ضغط الزيت الفعلي من الحساس. ×0.145 = psi. على الخمول الحار عادة 100 kPa (15 psi) أو أكثر.' }),
   P(ECM, 0x1154, 'حرارة زيت المكينة', '°C', b => b[0] - 40, 'best', { rg: { ok: [20, 125], warn: [0, 135], when: 'warm' }, d: 'حرارة الزيت داخل المكينة. الزيت يتأخر عن الماء بين 10 و 20 دقيقة، فالزيت البارد والماء حار مو عطل — الحد المهم هو الأعلى.' }),
-  P(ECM, 0x1141, 'فولت تغذية التشغيل (Ignition 1)', 'V', b => b[0] / 10, 'est', { rg: { ok: [11.5, 15], warn: [10.5, 15.5] }, d: 'الفولت الواصل للكمبيوتر من خط التشغيل — فرقه عن فولت البطارية يكشف هبوط في التغذية.' }),
+  P(ECM, 0x1141, 'فولت تغذية التشغيل (Ignition 1)', 'V', b => b[0] / 10, 'est', { rg: { ok: [11.5, 15], warn: [10.5, 15.5], when: 'running' }, d: 'الفولت الواصل للكمبيوتر من خط التشغيل — فرقه عن فولت البطارية يكشف هبوط في التغذية.' }),
   P(ECM, 0x1192, 'الخمول المطلوب من الكمبيوتر', 'rpm', b => b[0] * 12.5, 'est', { d: 'الدوران اللي يستهدفه الكمبيوتر على الخمول؛ قارنه بالدوران الفعلي.' }),
   P(ECM, 0x119E, 'نسبة الهواء/الوقود المطلوبة', 'AFR', b => b[0] / 10, 'est', { d: 'الخلطة اللي يطلبها الكمبيوتر (14.7 = مثالية للبنزين).' }),
   P(ECM, 0x11A6, 'سحب التوقيت بسبب الطَّرق (Knock retard)', '°', b => b[0] * 0.09, 'est', { d: 'كم درجة يأخر الكمبيوتر الشرارة لأنه سمع طرق. المقياس غير مؤكد — المهم: صفر طبيعي، وأي رقم ثابت عالي يعني طرق أو حساس طرق يلقط ضجيج.' }),
@@ -104,10 +104,11 @@ export function resetGm() { sup.clear(); fails.clear(); zeros.clear(); cursor = 
 /* ---------------- identification ---------------- */
 const IDS = { 0x90: 'رقم الهيكل VIN', 0x92: 'المورّد', 0x97: 'اسم النظام / نوع المكينة', 0x98: 'رمز الورشة / جهاز البرمجة', 0x99: 'تاريخ البرمجة', 0x9a: 'معرّف بيانات التشخيص', 0xb0: 'عنوان التشخيص', 0xb4: 'رقم التتبع', 0xc1: 'رقم برنامج 1', 0xc2: 'رقم برنامج 2', 0xc3: 'رقم برنامج 3', 0xc4: 'رقم برنامج 4', 0xc5: 'رقم برنامج 5', 0xc6: 'رقم برنامج 6', 0xcb: 'رقم القطعة النهائي (End model)', 0xcc: 'رقم القطعة الأساسي (Base model)' };
 const printable = b => b.length >= 3 && b.every(x => x >= 0x20 && x < 0x7f);
-function decodeId(did, b) {
+export function decodeId(did, b) {
   if (!b.length || b.every(x => x === 0xff) || b.every(x => x === 0)) return ''; // empty / never programmed
   if (did === 0x99 && b.length >= 4) { const h = b.slice(0, 4).map(hex2).join(''); return /^\d{8}$/.test(h) ? `${h.slice(0, 4)}-${h.slice(4, 6)}-${h.slice(6, 8)}` : h; }
-  if (printable(b)) return String.fromCharCode(...b).trim();
+  const txt = b.slice(0, b.findLastIndex(x => x !== 0) + 1); // text is padded with zeros
+  if (printable(txt)) return String.fromCharCode(...txt).trim();
   if (b.length === 4 && (did >= 0xc0 && did <= 0xcc)) return String(((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]); // GM part number
   return b.map(hex2).join(' ');
 }

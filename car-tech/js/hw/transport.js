@@ -181,7 +181,7 @@ export class DemoTransport {
   handle(c) {
     if (c.startsWith('AT')) return this.at(c.slice(2));
     if (c.startsWith('ST')) return '?';
-    if (!/^[0-9A-F]+$/.test(c) || c.length % 2) return '?';
+    if (!/^[0-9A-F]+$/.test(c) || c.length % 2 || c.length > 14) return '?'; // over 7 bytes: refused, as the real KDIAG does
     const req = c.match(/../g).map(x => parseInt(x, 16));
     if (!this.s.proto) { this.s.proto = 6; return 'SEARCHING...\r' + this.reply(req); }
     return this.reply(req);

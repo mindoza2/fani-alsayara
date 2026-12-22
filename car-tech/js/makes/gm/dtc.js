@@ -1,6 +1,7 @@
 // Codes of a GM computer that refuses the standard requests (body, brakes…): service $A9 $81.
 // Source: GMW3110 8.18 and appendix E (confidence: sure); the ELM327 steps follow github.com/parhipov/OBDScanner (MIT),
-// used daily on a Cadillac CTS with a cheap clone. Not yet tried on this app's own adapter. Reading only.
+// used daily on a Cadillac CTS with a cheap clone. Reading only.
+// The owner's KDIAG answers "?" to the 8-byte form (session of 22 Dec 2026); the two others are not yet tried on it.
 // The codes are not a normal reply: the computer streams one raw frame per code on 0x5xx
 // ("541 81 <code hi> <code lo> <failure type> <status>") and a zero code ends the list.
 import { hex2, hex3 } from '../../common/util.js';
@@ -20,15 +21,18 @@ const SUB = { '00': 'بدون تفصيل', '01': 'لامس الكهرب', '02': 
 const SUB_GROUP = ['كهربائي عام', 'كهربائي عام إضافي', 'تردد ونبضات', 'داخل الكمبيوتر', 'برمجة الكمبيوتر', 'حسابات ومقارنة', 'ميكانيكي', 'رسالة شبكة'];
 export const gmSubText = sub => { const t = SUB[sub] || SUB_GROUP[parseInt(String(sub)[0], 16)]; return t ? `${t} (أفضل جهد)` : ''; };
 
-async function readOnce(elm, mod) {
-  const codesId = 0x500 | (mod.res & 0xff), mask = 0x7ff & ~(codesId ^ mod.res), cmd = `03A981${hex2(MASK)}00000000`;
-  const out = { codes: [], complete: false, clean: true, nrc: null };
+// The same request in the forms adapters take: raw without padding, the adapter adding the length byte, raw 8 bytes.
+const FORMS = [{ raw: true, cmd: `03A981${hex2(MASK)}` }, { raw: false, cmd: `A981${hex2(MASK)}` }, { raw: true, cmd: `03A981${hex2(MASK)}00000000` }];
+
+async function readOnce(elm, mod, { raw: rawMode, cmd }) {
+  const codesId = 0x500 | (mod.res & 0xff), mask = 0x7ff & ~(codesId ^ mod.res);
+  const out = { codes: [], complete: false, clean: true, nrc: null, refused: false };
   await elm.physical(mod.req, mod.res);
   let raw;
   try {
     // let both the codes (5xx) and a refusal (the normal reply address) in
     await elm.at('CF' + hex3(mod.res & mask)); await elm.at('CM' + hex3(mask));
-    await elm.at('CAF0'); await elm.at('AT0'); await elm.at('STFF'); // raw frames, up to ~1s between them
+    if (rawMode) await elm.at('CAF0'); await elm.at('AT0'); await elm.at('STFF'); // raw frames, up to ~1s between them
     raw = await elm.send(cmd, 15000);
   } finally {
     // an adapter that is still listening swallows the next command: repeat until it confirms
@@ -39,7 +43,8 @@ async function readOnce(elm, mod) {
     if (!ok) { elm.markDirty(); await elm.restoreState(); }
   }
   for (const line of elm.lines(raw, cmd)) {
-    if (/^(NO DATA|TIMEOUT|\?)/i.test(line)) continue; // no end of list = not complete, whatever the reason
+    if (line.trim() === '?') { out.refused = true; continue; } // the adapter's own refusal: nothing went to the car
+    if (/^(NO DATA|TIMEOUT)/i.test(line)) continue; // no end of list = not complete, whatever the reason
     const f = canFrame(line, false);
     if (!f) { out.clean = false; continue; }
     const id = parseInt(f.id, 16), d = f.data;
@@ -54,9 +59,16 @@ async function readOnce(elm, mod) {
 
 // Always read twice and merged: a lost frame leaves no trace, so one list alone can look complete and not be.
 export async function readGmDtcs(elm, mod) {
-  const found = new Map(); let complete = false, clean = true, nrc = null;
+  const found = new Map(); let complete = false, clean = true, nrc = null, first = null, refused = true;
+  // the form this adapter takes: the first one that brings any answer, remembered for the next computers
+  for (const form of elm.gmDtcForm ? [elm.gmDtcForm] : FORMS) {
+    const r = first = await readOnce(elm, mod, form);
+    refused &&= r.refused;
+    if (r.codes.length || r.complete || r.nrc != null) { elm.gmDtcForm = form; break; }
+    if (!r.clean) break;
+  }
   for (let i = 0; i < 2; i++) {
-    const r = await readOnce(elm, mod);
+    const r = i ? await readOnce(elm, mod, elm.gmDtcForm || FORMS[0]) : first;
     for (const c of r.codes) found.set(c.code + c.sub, c);
     if (r.complete && r.clean) complete = true;
     clean &&= r.clean; nrc ??= r.nrc;
@@ -66,5 +78,6 @@ export async function readGmDtcs(elm, mod) {
   if (complete) return { proto: 'GMLAN', dtcs };
   if (dtcs.length) return { proto: 'GMLAN', dtcs, error: 'وصل جزء من قائمة الأعطال ولم يصل ما يؤكد نهايتها — القائمة قد تكون ناقصة، أعد القراءة' };
   if (nrc != null) return { proto: null, dtcs, error: `الكمبيوتر رفض أمر قراءة الأعطال الخاص بجنرال موتورز أيضًا (رمز الرفض 0x${hex2(nrc)}) — ${UNREAD}` };
+  if (refused) return { proto: null, dtcs, error: `القطعة نفسها ما تقبل أمر قراءة أعطال جنرال موتورز بكل صيغه، فما وصل للكمبيوتر — إعادة القراءة ما تفيد؛ ${UNREAD}` };
   return { proto: null, dtcs, error: `الكمبيوتر يرد لكن قائمة أعطاله ${clean ? 'لم تصل' : 'وصلت مشوّهة'} — أعد القراءة؛ ${UNREAD}` };
 }

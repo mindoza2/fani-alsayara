@@ -91,8 +91,11 @@ export class ModuleLayer {
       if (m && !m.neg && m.bytes[0] === 0x62) id[did] = ascii(m.bytes.slice(3)) || m.bytes.slice(3).map(hex2).join(' ');
       if (m?.neg && m.nrc === 0x11) { id.noUds = true; break; }
     }
-    if (id.noUds) { // KWP / GMLAN identification
-      for (const t of [0x90, 0x97, 0xb0, 0xb4, 0xc1]) {
+    // KWP / GMLAN identification. A GM computer may answer $22 and still know none of the standard identifiers:
+    // its diagnostic address (B0) is what names it.
+    const kwp = id.noUds ? [0x90, 0x97, 0xb0, 0xb4, 0xc1] : mod.gm && !Object.keys(id).length ? [0xb0, 0xb4, 0xc1] : [];
+    if (kwp.length) {
+      for (const t of kwp) {
         const { m } = await this._req(mod, '1A' + hex2(t), 1500);
         if (m && !m.neg && m.bytes[0] === 0x5a) id['1A' + hex2(t)] = (t !== 0xb0 && ascii(m.bytes.slice(2))) || // B0 is one address byte, never text
           m.bytes.slice(2).map(hex2).join(' ');

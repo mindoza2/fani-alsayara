@@ -15,7 +15,7 @@ function rig(a9, { cafFails = 0, mod = BCM } = {}) {
     else if (/^ATST/.test(c)) st.st = c.slice(4); else if (/^ATAT/.test(c)) st.at = c.slice(4);
     else if (/^AT(CRA|CF|CM)/.test(c)) st.filter = c; else if (c === 'ATWS') Object.assign(st, { caf: true, filter: null });
     else if (/^AT/.test(c)) ;
-    else if (c === '03A9815A00000000') out = st.caf ? '?' : a9(st.reads++);
+    else if (c === '03A9815A') out = st.caf ? '?' : a9(st.reads++);
     else if (!st.caf) out = '?';
     else if (c === '1902FF') out = `${r3} 03 7F 19 11`;
     else if (c === '1800FF00') out = `${r3} 03 7F 18 11`;
@@ -92,7 +92,7 @@ test('clearing what was read the GM way uses $04 to that computer only', async (
 });
 test('an adapter that keeps listening after the end of the list: the list is still complete', async () => {
   const { mods, elm } = rig(() => END), send = elm.send.bind(elm);
-  elm.send = async (c, t) => c === '03A9815A00000000' ? `541 81 95 31 00 12\r${END}\r\nTIMEOUT` : send(c, t);
+  elm.send = async (c, t) => c === '03A9815A' ? `541 81 95 31 00 12\r${END}\r\nTIMEOUT` : send(c, t);
   const d = await mods.readDtcs(BCM, GM);
   assert.equal(d.dtcs.length, 1); assert.equal(d.error, undefined);
 });
