@@ -106,9 +106,9 @@ function structural(code) {
   if (code[0] === 'P' && /[012]/.test(code[1])) sub = { 0: 'الوقود والهواء والانبعاثات المساعدة', 1: 'قياس الوقود والهواء', 2: 'قياس الوقود والهواء (دائرة البخاخات)', 3: 'الإشعال والاحتراق الناقص', 4: 'التحكم بالانبعاثات المساعدة', 5: 'السرعة والخمول والمدخلات المساعدة', 6: 'الكمبيوتر ومخرجاته', 7: 'ناقل الحركة', 8: 'ناقل الحركة', 9: 'ناقل الحركة', A: 'الدفع الهجين', B: 'الدفع الهجين', C: 'الدفع الهجين' }[code[2]] || '';
   return `${mfr} — ${sys}${sub ? ' / ' + sub : ''}. لا يوجد شرح مفصّل في المكتبة لهذا الكود.`;
 }
-export function dtcSeverity(code) {
-  if (/^P03/.test(code) || /^P021[7-9]/.test(code) || /^P052[0-3]/.test(code)) return 'high';
-  if (/^B00/.test(code) || /^C0/.test(code) || /^U0/.test(code)) return 'high';
+// 'watch': would be high if it were happening now, but the code is from the past.
+export function dtcSeverity(code, kind) {
+  if (/^P03|^P021[7-9]|^P052[0-3]|^B00|^C0|^U0/.test(code)) return kind === 'history' ? 'watch' : 'high';
   if (/^P0[4]/.test(code)) return 'low';
   return 'med';
 }

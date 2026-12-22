@@ -1,5 +1,5 @@
 // Shell: navigation, responsive layout, status bar, router, voice control.
-import { $, $$, esc, bus, toast, h, modal, shareFile, noFaultText } from '../common/util.js';
+import { $, $$, esc, bus, toast, h, modal, shareFile } from '../common/util.js';
 import { app, loadLibrary, fullScan, connectDemo, requireConn } from '../scan/core.js';
 import { settings, store } from '../common/store.js';
 import { go, speak } from './nav.js';
@@ -9,6 +9,7 @@ import * as V2 from './views-live.js';
 import * as V3 from './views-tools.js';
 import * as V4 from './views-wiring.js';
 import * as V5 from './views-analyst.js';
+import { faultCount } from '../analysis/verdict.js';
 import { initSession, session } from '../live/session.js';
 import { initCast } from '../live/cast.js';
 import { sessionReportHtml, openReport } from '../reports/session-report.js';
@@ -107,10 +108,10 @@ function statusBar() {
     const running = app.running(), cr = chargeRange(app.vehicle, app.conn.voltSrc === 'ecm' ? '7E8' : null); // GM RVC lowers charging on purpose
     vDot.className = 'dot ' + (v == null ? '' : running ? (v >= cr.ok[0] && v <= cr.ok[1] ? 'on' : v >= cr.warn[0] && v <= cr.warn[1] ? 'busy' : 'err') : v >= 12.3 ? 'on' : v >= 11.9 ? 'busy' : 'err');
   });
-  bus.on('voltsrc', d => { if (d.frozen) toast(`القطعة تعطي فولت ثابت (${d.adapter.toFixed(1)}V) ما يتغير، بينما كمبيوتر المكينة يقرا ${d.ecmMin.toFixed(2)}–${d.ecmMax.toFixed(2)}V — صار الفولت من كمبيوتر المكينة`, 'warn'); });
+  bus.on('voltsrc', d => { if (d.frozen) toast(`القطعة تعطي فولت ثابت (${d.adapter.toFixed(1)}V) ما يتغير، بينما كمبيوتر المكينة يقرا بين ${d.ecmMin.toFixed(2)} و ${d.ecmMax.toFixed(2)}V — صار الفولت من كمبيوتر المكينة`, 'warn'); });
   bus.on('demo', d => $('#demoFlag').classList.toggle('hidden', !d));
   const badges = () => {
-    const n = app.allDtcs().length;
+    const n = faultCount(app.vehicle, app.allDtcs()).now.length;
     $$('[data-badge="codes"],[data-badge="scan"]').forEach(b => { b.textContent = n; b.classList.toggle('hidden', !n); });
   };
   bus.on('data', badges);
@@ -152,8 +153,8 @@ function statusBar() {
 
 /* ---------------- voice control (Arabic) ---------------- */
 const COMMANDS = [
-  { re: /(فحص شامل|افحص|ابدا الفحص|ابدأ الفحص)/, run: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(r.dtcs.length ? `انتهى الفحص. وجدت ${r.dtcs.length} عطل` : 'انتهى الفحص. ' + noFaultText([...app.ecus.values()])); } },
-  { re: /(اقرا|اقرأ|اعطال|أعطال|اكواد|أكواد)/, run: () => { go('codes'); const d = app.allDtcs(); speak(d.length ? 'الأعطال: ' + d.map(x => x.code.split('').join(' ')).join('، ') : app.lastScan ? noFaultText([...app.ecus.values()]) : 'لم يتم الفحص بعد'); } },
+  { re: /(فحص شامل|افحص|ابدا الفحص|ابدأ الفحص)/, run: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(`انتهى الفحص. ${V1.scanSummary(app.vehicle, r.ecus, r.dtcs).say}`); } },
+  { re: /(اقرا|اقرأ|اعطال|أعطال|اكواد|أكواد)/, run: () => { go('codes'); const d = app.allDtcs(), s = V1.scanSummary(app.vehicle, [...app.ecus.values()], d); speak(!d.length && !app.lastScan ? 'لم يتم الفحص بعد' : s.now.length ? `الأعطال: ${s.now.map(x => x.split('').join(' ')).join('، ')}. ${s.say}` : s.say); } },
   { re: /(بيانات حي|الحيه|الحية|عدادات|عدّادات)/, run: () => go('live') },
   { re: /(جاهزي)/, run: () => { go('ready'); const s = app.readinessSummary(); speak(s || 'لم تقرأ الجاهزية بعد'); } },
   { re: /(فولت|بطاري)/, run: () => speak(app.conn.voltage ? `فولت البطارية ${app.conn.voltage.toFixed(1)}` : 'الفولت غير متاح، القطعة غير متصلة') },

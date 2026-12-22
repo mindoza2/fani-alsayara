@@ -4,7 +4,7 @@ import { startLive, stopLive } from '../live/poll.js';
 import { terminalCheck } from '../protocol/safety.js';
 import { MAKES, subText } from '../makes/index.js';
 import { knownReason } from '../vehicle/mods.js';
-import { carVerdict } from '../analysis/verdict.js';
+import { carVerdict, faultCount, kindOf } from '../analysis/verdict.js';
 import { PROGRAM_LABEL } from '../vehicle/program.js';
 // Phase-1 screens: dashboard, connection, network map, full scan, codes & OBD modes, readiness.
 import { $, $$, esc, bus, toast, modal, confirmAction, conf, fmtDate, hex2, noFaultText } from '../common/util.js';
@@ -19,14 +19,15 @@ import { go, speak, canSpeak } from './nav.js';
 import { PROTOCOLS } from '../hw/elm.js';
 import { moduleWiringHtml } from './views-wiring.js';
 
-const KINDS = { stored: ['مخزّن', 's-stored'], pending: ['معلّق', 's-pending'], perm: ['دائم', 's-perm'], history: ['سابق', 's-pending'] };
+const KINDS = { stored: ['مخزّن', 's-stored'], pending: ['معلّق', 's-pending'], perm: ['دائم', 's-perm'], history: ['سابق، مو حاصل الحين', 's-pending'] };
 export function dtcRow(code, kind, opts = {}) {
   const d = describeDtc(code); const [kl, kc] = KINDS[kind] || KINDS.stored;
-  const sev = dtcSeverity(code), known = knownReason(app.vehicle, code), mine = app.vehicle.known?.includes(code);
+  const sev = dtcSeverity(code, kind), known = knownReason(app.vehicle, code), mine = app.vehicle.known?.includes(code);
   return `<div class="dtc"><div class="dtc-code ${kc}">${esc(code)}</div><div class="dtc-body">
     <div class="dtc-title">${esc(d.text)}</div>
     <div class="row wrap small" style="gap:6px;margin-top:4px"><span class="badge">${kl}</span>${conf(d.conf)}<span class="dim">${esc(d.src)}</span>${known ? `<span class="badge ok">معروف وطبيعي: ${esc(known)}</span>` : sev === 'high' ? '<span class="badge err">أولوية عالية</span>' : ''}${opts.extra || ''}</div>
     ${kind === 'perm' ? '<div class="small dim" style="margin-top:4px">«دائم»: تأكّد سابقًا ولا يُمسح بالجهاز — يزول وحده بعد أن يعيد الكمبيوتر اختباره وينجح.</div>' : ''}
+    ${sev === 'watch' && !known ? '<div class="small dim" style="margin-top:4px">راقبه: إذا رجع يحتاج فحص.</div>' : ''}
     ${opts.ff || ''}
     <div class="btn-row" style="margin-top:6px"><a class="btn sm ghost" href="#/wiring?code=${code}">المخطط</a><a class="btn sm ghost" href="#/diag?code=${code}">حلّل العطل</a><a class="btn sm ghost" href="#/ai?q=${encodeURIComponent('اشرح الكود ' + code + ' وما السبب الأرجح في سيارتي')}">اسأل الفني</a>${!known || mine ? `<button class="btn sm ghost" data-known="${esc(code)}">${mine ? 'رجّعه كعطل' : 'طبيعي في سيارتي'}</button>` : ''}</div>
   </div></div>`;
@@ -89,7 +90,7 @@ export function dashboard(c) {
     const v = app.vehicle, dt = app.allDtcs(), rd = app.readinessAll(), rs = readinessStats(rd);
     const ecus = [...app.ecus.values()].filter(e => !e.ghost && e.status !== 'unreach');
     // a code both stored and permanent is one fault, as in the verdict above
-    const codes = [...new Set(dt.map(d => d.code))], known = codes.filter(c => knownReason(v, c)).length, faults = codes.length - known;
+    const fc = faultCount(v, dt), faults = fc.now.length;
     const top = analyze(analysisCtx(app, vehDisplacement())).items.find(it => !it.known);
     c.innerHTML = `
     ${connected() ? '' : connectCta()}
@@ -108,7 +109,7 @@ export function dashboard(c) {
         <div class="l">${app.conn.voltage ? (app.running() ? (app.ctx().charge.rvc ? app.ctx().charge.note : 'المكينة شغالة: الطبيعي بين 13.5 و 14.8 فولت') : 'المكينة طافية: الطبيعي بين 12.4 و 12.7 فولت') : 'يُقرأ من القطعة مباشرة'}</div></div></div>
 
       <div class="card"><div class="kpi"><div class="v" style="color:${rd?.mil ? 'var(--rd)' : 'var(--gr)'}">${rd ? (rd.mil ? 'مضاءة' : 'مطفأة') : '—'}</div><div class="l">لمبة فحص المكينة (MIL)</div></div></div>
-      <div class="card"><div class="kpi"><div class="v" style="color:${faults ? 'var(--rd)' : 'var(--gr)'}">${app.lastScan || dt.length ? faults : '—'}</div><div class="l">أعطال في كل الكمبيوترات${known ? ` (غير ${known} معروف)` : ''}</div></div></div>
+      <div class="card"><div class="kpi"><div class="v" style="color:${faults ? 'var(--rd)' : fc.past.length ? 'var(--am)' : 'var(--gr)'}">${app.lastScan || dt.length ? faults : '—'}</div><div class="l">أعطال في كل الكمبيوترات${restOf(fc)}</div></div></div>
       <div class="card"><div class="kpi"><div class="v">${ecus.length || '—'}</div><div class="l">كمبيوترات ترد</div></div></div>
       <div class="card"><div class="kpi"><div class="v">${rs ? `${rs.ready}/${rs.total}` : '—'}</div><div class="l">أنظمة الجاهزية المكتملة</div></div></div>
 
@@ -239,9 +240,32 @@ export function connectView(c) {
 }
 
 /* =========================== Network map =========================== */
+// Every code of one computer, whichever request gave it.
+export const codesOf = e => [...['stored', 'pending', 'perm'].flatMap(k => (e.dtcs?.[k] || []).map(code => ({ code, kind: k }))), ...(e.dtcs?.mfr || []).map(d => ({ ...d, kind: kindOf(d) }))];
+// How a computer is shown: a fault only for a current code; an incomplete list is never «normal».
+export function ecuState(vehicle, e) {
+  const dt = codesOf(e), f = faultCount(vehicle, dt), [first, second] = f.text.split(' · ');
+  if (!dt.length) return { st: e.status || 'ok', label: e.status === 'partial' ? 'يرد — أعطاله غير مقروءة' : NODE_COLORS[e.status || 'ok']?.[1] || '' };
+  if (f.now.length) return { st: 'fault', label: first };
+  if (e.readError) return { st: 'partial', label: 'أعطاله مو كلها مقروءة' };
+  return { st: f.past.length ? 'past' : 'ok', label: second };
+}
+const restOf = f => { const r = f.text.split(' · ').slice(1).join('، '); return r ? ` (غير ${r})` : ''; };
+// The result of a scan in one line, on screen and spoken.
+export function scanSummary(vehicle, ecus, dtcs) {
+  const f = faultCount(vehicle, dtcs), text = noFaultText(ecus.map(e => ({ status: ecuState(vehicle, e).st, readError: e.readError })), f.text);
+  return { now: f.now, kind: f.now.length ? 'warn' : 'ok', text, say: text.replaceAll(' · ', '، ') };
+}
+// What came back right after clearing.
+export function afterClear(vehicle, dtcs) {
+  const { now, past, known } = faultCount(vehicle, dtcs.filter(d => ['stored', 'history'].includes(d.kind)));
+  if (now.length) return { kind: 'warn', text: `رجعت أكواد فورًا بعد المسح: ${now.join('، ')} — العطل ما زال قائمًا` };
+  if (past.length) return { kind: 'warn', text: `ما رجع عطل حاصل الحين، لكن بقى في الذاكرة: ${past.join('، ')}` };
+  return { kind: 'ok', text: known.length ? `أعدنا القراءة: ما رجع إلا ${known.join('، ')}، معروف وطبيعي في سيارتك` : 'أعدنا القراءة: لا أكواد مخزّنة الآن' };
+}
 export function nodeOf(e) {
-  const n = (e.dtcs?.stored?.length || 0) + (e.dtcs?.pending?.length || 0) + (e.dtcs?.perm?.length || 0) + (e.dtcs?.mfr?.length || 0);
-  return { key: e.key, name: e.name, addr: e.addr, status: e.status || 'ok', badge: e.status === 'fault' ? `${n} عطل` : e.status === 'partial' ? 'يرد — أعطال غير مقروءة' : undefined };
+  const { st, label } = ecuState(app.vehicle, e);
+  return { key: e.key, name: e.name, addr: e.addr, status: st, badge: label };
 }
 export function mapView(c) {
   const offs = []; let sel = null;
@@ -273,8 +297,9 @@ export function mapView(c) {
     if (sel === '__adapter') { box.innerHTML = `<div class="card"><h2>قطعة الفحص</h2><p>${esc(app.conn.transport?.name || '—')} · ${esc(app.conn.elm?.info.version || '')}</p><a class="btn sm" href="#/connect">التفاصيل</a></div>`; return; }
     if (!e) { box.innerHTML = ''; return; }
     const ident = e.ident ? Object.entries(e.ident).filter(([k]) => k !== 'noUds') : [];
+    const { st, label } = ecuState(app.vehicle, e), col = NODE_COLORS[st]?.[0];
     const names = { 61840: 'VIN', 61847: 'اسم النظام', 61836: 'الرقم التسلسلي', 61845: 'إصدار البرنامج', 61831: 'رقم القطعة', 61834: 'المورّد' };
-    box.innerHTML = `<div class="card raised"><div class="card-head"><h2>${esc(e.name)}</h2>${conf(e.conf || 'est')}<span class="badge" style="border-color:${NODE_COLORS[e.status]?.[0]};color:${NODE_COLORS[e.status]?.[0]}">${NODE_COLORS[e.status]?.[1] || ''}</span><span class="sp"></span>
+    box.innerHTML = `<div class="card raised"><div class="card-head"><h2>${esc(e.name)}</h2>${conf(e.conf || 'est')}<span class="badge" style="border-color:${col};color:${col}">${esc(label)}</span><span class="sp"></span>
       ${!e.ghost && e.status !== 'unreach' && connected() ? `<button class="btn sm" id="dRe" ${app.busy ? 'disabled' : ''}>إعادة القراءة</button><button class="btn sm danger" id="dClr" ${app.busy ? 'disabled' : ''}>مسح أعطال هذا الكمبيوتر</button>${e.mod || e.std ? `<a class="btn sm" href="#/services?k=${encodeURIComponent(e.key)}">الخدمات والتحكّم</a>` : ''}` : ''}</div>
       <dl class="kv"><dt>العنوان</dt><dd class="mono">${esc(e.addr || '—')}</dd>${e.nameSrc ? `<dt>مصدر الاسم</dt><dd>${esc(e.nameSrc)}</dd>` : ''}${e.proto ? `<dt>بروتوكول التشخيص</dt><dd>${esc(e.proto)}</dd>` : ''}${e.ecuName ? `<dt>اسم الكمبيوتر (Mode 9)</dt><dd>${esc(e.ecuName)}</dd>` : ''}
       ${ident.map(([k, v]) => `<dt>${esc(names[k] || k)}</dt><dd class="mono">${esc(v)}</dd>`).join('')}
@@ -295,7 +320,7 @@ export function mapView(c) {
 export function dtcListOf(e) {
   const rows = [];
   for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => rows.push(dtcRow(code, k, { ff: ffFor(e.ecu, code) })));
-  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, d.kind, { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : d.sub ? '· ' + esc(subText(app.vehicle, d.sub)) : ''}</span>${d.active ? '<span class="badge err">نشط الآن</span>' : ''}` })));
+  (e.dtcs?.mfr || []).forEach(d => rows.push(dtcRow(d.code, kindOf(d), { extra: `<span class="badge vi">طبقة المصنّع ${d.ftb != null ? '· نوع الخلل 0x' + hex2(d.ftb) : d.sub ? '· ' + esc(subText(app.vehicle, d.sub)) : ''}</span>${d.active ? `<span class="badge ${knownReason(app.vehicle, d.code) ? '' : 'err'}">نشط الآن</span>` : ''}` })));
   return rows.join('');
 }
 // A freeze frame belongs to exactly one code (the one the computer names in PID 02); it is never
@@ -318,8 +343,8 @@ export async function clearOne(e, after) {
   try { res = await clearVerified([e]); } catch (er) { toast(er.message, 'err'); after?.(); return; }
   const r = res[0] || { ok: false };
   if (!r.ok) { toast('لم ينجح المسح: ' + (r.error || 'رفض'), 'err'); after?.(); return; }
-  const left = e.std ? app.allDtcs().filter(d => d.kind === 'stored' && !d.mfr).length : (e.dtcs?.mfr?.filter(d => d.kind === 'stored').length || 0);
-  toast(left ? `نُفّذ المسح لكن ${left} كود رجع فورًا — العطل ما زال قائمًا` : 'نُفّذ المسح وتأكّدنا بإعادة القراءة: لا أكواد مخزّنة الآن', left ? 'warn' : 'ok');
+  const left = afterClear(app.vehicle, e.std ? app.allDtcs().filter(d => !d.mfr) : e.dtcs?.mfr || []);
+  toast(`نُفّذ المسح. ${left.text}`, left.kind);
   after?.();
 }
 
@@ -331,7 +356,8 @@ export function scanView(c) {
     const ecus = [...app.ecus.values()];
     const dt = app.allDtcs();
     const busy = !!app.busy;
-    const faulty = ecus.filter(e => e.status === 'fault'), clean = ecus.filter(e => e.status === 'ok'), silent = ecus.filter(e => ['noresp', 'unreach', 'partial'].includes(e.status));
+    const fc = faultCount(app.vehicle, dt), of = (...st) => ecus.filter(e => st.includes(ecuState(app.vehicle, e).st));
+    const faulty = of('fault'), past = of('past'), clean = of('ok'), silent = of('noresp', 'unreach', 'partial');
     c.innerHTML = `${connected() ? '' : connectCta()}
     <div class="card glow" style="margin-top:${connected() ? 0 : 16}px"><div class="card-head"><h2>الفحص الشامل لكل الكمبيوترات</h2><span class="sp"></span>
       <label class="chk small"><input type="checkbox" id="sMods" ${opt.modules ? 'checked' : ''} ${busy ? 'disabled' : ''}> يشمل كمبيوترات المصنّع (أفضل جهد)</label>
@@ -343,8 +369,8 @@ export function scanView(c) {
     </div>
     ${!busy && (app.lastScan || dt.length) ? `
     <div class="grid g4" style="margin-top:16px">
-      <div class="card"><div class="kpi"><div class="v" style="color:${dt.length ? 'var(--rd)' : 'var(--gr)'}">${dt.length}</div><div class="l">إجمالي الأعطال</div></div></div>
-      <div class="card"><div class="kpi"><div class="v" style="color:var(--rd)">${faulty.length}</div><div class="l">كمبيوترات فيها عطل</div></div></div>
+      <div class="card"><div class="kpi"><div class="v" style="color:${fc.now.length ? 'var(--rd)' : fc.past.length ? 'var(--am)' : 'var(--gr)'}">${fc.now.length}</div><div class="l">أعطال${restOf(fc)}</div></div></div>
+      <div class="card"><div class="kpi"><div class="v" style="color:${faulty.length ? 'var(--rd)' : 'var(--gr)'}">${faulty.length}</div><div class="l">كمبيوترات فيها عطل${past.length ? ` · ${past.length} بأكواد سابقة بس` : ''}</div></div></div>
       <div class="card"><div class="kpi"><div class="v" style="color:var(--gr)">${clean.length}</div><div class="l">كمبيوترات سليمة</div></div></div>
       <div class="card"><div class="kpi"><div class="v" style="color:var(--tx3)">${silent.length}</div><div class="l">أعطاله غير مقروءة / لا يرد</div></div></div>
     </div>
@@ -352,11 +378,10 @@ export function scanView(c) {
       ${canSpeak() ? '<button class="btn sm" id="sSpeak">🔊 قراءة النتائج</button>' : ''}
       <button class="btn sm danger" id="sClrAll" ${connected() && dt.length ? '' : 'disabled'}>مسح الكل…</button></div>
       <div class="list">${ecus.map(e => {
-        const n = (e.dtcs?.stored?.length || 0) + (e.dtcs?.pending?.length || 0) + (e.dtcs?.perm?.length || 0) + (e.dtcs?.mfr?.length || 0);
-        const col = NODE_COLORS[e.status]?.[0] || '#8a96a8';
-        return `<details class="acc" ${n ? 'open' : ''}><summary><span class="dot" style="background:${col};box-shadow:0 0 8px ${col}"></span><b>${esc(e.name)}</b> <span class="mono dim small">${esc(e.addr || '')}</span>${conf(e.conf || 'est')}<span class="sp" style="flex:1"></span>
-          <span class="badge" style="color:${col};border-color:${col}">${n ? n + ' عطل' : NODE_COLORS[e.status]?.[1] || ''}</span></summary>
-          <div class="acc-body">${dtcListOf(e) || `<div class="small muted">${e.note ? esc(e.note) : e.readError ? esc(e.readError) : 'لا توجد أعطال.'}</div>`}
+        const n = codesOf(e).length, { st, label } = ecuState(app.vehicle, e), col = NODE_COLORS[st]?.[0] || '#8a96a8';
+        return `<details class="acc" ${n ? 'open' : ''}><summary class="wrap"><span class="dot" style="background:${col};box-shadow:0 0 8px ${col}"></span><b>${esc(e.name)}</b> <span class="mono dim small">${esc(e.addr || '')}</span>${conf(e.conf || 'est')}<span class="sp" style="flex:1"></span>
+          <span class="badge" style="color:${col};border-color:${col}">${esc(label)}</span></summary>
+          <div class="acc-body">${n && e.readError ? `<div class="warn small">${esc(e.readError)}</div>` : ''}${dtcListOf(e) || `<div class="small muted">${e.note ? esc(e.note) : e.readError ? esc(e.readError) : 'لا توجد أعطال.'}</div>`}
           ${!e.ghost && e.status !== 'unreach' && n && connected() ? `<div class="btn-row" style="margin-top:8px"><button class="btn sm danger" data-clr="${esc(e.key)}">مسح أعطال هذا الكمبيوتر</button></div>` : ''}</div></details>`;
       }).join('')}</div></div>` : ''}`;
     $('#sGo', c).onclick = run;
@@ -364,13 +389,13 @@ export function scanView(c) {
     $('#sFull', c).onchange = e => { opt.full = e.target.checked; };
     wireBusy(c);
     $('#sClrAll', c)?.addEventListener('click', clearAll);
-    $('#sSpeak', c)?.addEventListener('click', () => speak(dt.length ? `يوجد ${dt.length} عطل. ` + faulty.map(e => `${e.name}: ${[...(e.dtcs?.stored || []), ...(e.dtcs?.pending || []), ...(e.dtcs?.perm || []), ...(e.dtcs?.mfr || []).map(d => d.code)].map(x => describeDtc(x).text).join('، ')}`).join('. ') : noFaultText(ecus, 'لا توجد أعطال')));
+    $('#sSpeak', c)?.addEventListener('click', () => speak([scanSummary(app.vehicle, ecus, dt).say, ...faulty.map(e => `${e.name}: ${faultCount(app.vehicle, codesOf(e)).now.map(x => describeDtc(x).text).join('، ')}`)].join('. ')));
     $$('[data-clr]', c).forEach(b => b.onclick = () => { const e = app.ecus.get(b.dataset.clr); if (e) clearOne(e, draw); });
   };
   const run = async () => {
     try {
       const rec = await fullScan({ modules: opt.modules, fullRange: opt.modules && opt.full });
-      toast(rec.dtcs.length ? `اكتمل الفحص: ${rec.dtcs.length} عطل` : 'اكتمل الفحص: لا أعطال', rec.dtcs.length ? 'warn' : 'ok');
+      const s = scanSummary(app.vehicle, rec.ecus, rec.dtcs); toast(`اكتمل الفحص: ${s.text}`, s.kind);
     } catch (e) { toast(e.message, 'err'); }
   };
   const clearAll = async () => {
@@ -386,8 +411,8 @@ export function scanView(c) {
     const std = [...app.ecus.values()].find(e => e.std);
     let res;
     try { res = await clearVerified([...(std ? [std] : []), ...list.filter(e => !e.std)]); } catch (er) { toast(er.message, 'err'); return; }
-    const left = app.allDtcs().filter(d => d.kind === 'stored');
-    await modal('نتيجة المسح', `<ul>${res.map(r => `<li>${esc(r.name)}: ${r.ok ? 'نجح' : 'فشل — ' + esc(r.error || 'رفض')}</li>`).join('')}</ul>${left.length ? `<div class="warn">رجعت أكواد فورًا بعد المسح: ${left.map(d => esc(d.code)).join('، ')} — العطل ما زال قائمًا.</div>` : '<div class="ok-box">أعدنا القراءة: لا أكواد مخزّنة الآن.</div>'}`);
+    const left = afterClear(app.vehicle, app.allDtcs());
+    await modal('نتيجة المسح', `<ul>${res.map(r => `<li>${esc(r.name)}: ${r.ok ? 'نجح' : 'فشل — ' + esc(r.error || 'رفض')}</li>`).join('')}</ul><div class="${left.kind === 'ok' ? 'ok-box' : 'warn'}">${esc(left.text)}.</div>`);
     draw();
   };
   offs.push(bus.on('conn', () => draw()));
@@ -399,6 +424,11 @@ export function scanView(c) {
 }
 
 /* =========================== Codes & OBD modes =========================== */
+export function m6RowHtml(r) {
+  const st = m6State(r);
+  if (st === 'noanswer') return `<tr><td>${esc(r.midName)}</td><td colspan="4" class="small dim">السيارة تذكر هالاختبار بس رده ما وصل. أعد القراءة.</td><td><span class="badge warn">${M6_LABEL[st][1]}</span></td></tr>`;
+  return `<tr><td>${esc(r.midName)}</td><td class="small">${esc(r.tidName)}</td><td class="num">${fmt(r.value)} ${esc(r.unit)}</td><td class="num dim">${fmt(r.min)}</td><td class="num dim">${fmt(r.max)}</td><td>${st === 'fail' ? '<span class="badge err">راسب</span>' : st === 'pass' ? '<span class="badge ok">ناجح</span>' : `<span class="badge">${M6_LABEL[st][1]}</span>`} ${r.known ? '' : conf('est')}</td></tr>`;
+}
 export function codesView(c) {
   let tab = 'dtc';
   const offs = [];
@@ -437,7 +467,7 @@ export function codesView(c) {
     let body = '<div class="empty">لم تُقرأ بعد</div>';
     if (m?.legacy) body = `<div class="warn">السيارة على بروتوكول قديم: صيغة Mode 6 فيه خاصة بالمصنّع. الرد الخام: <span class="mono">${esc(m.raw)}</span> ${conf('est')}</div>`;
     else if (m?.map?.size) body = [...m.map.entries()].map(([ecu, rows]) => `<h3>${esc(app.ecus.get('std:' + ecu)?.name || ecu)}</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>المراقب</th><th>الاختبار</th><th>القيمة</th><th>الحد الأدنى</th><th>الحد الأعلى</th><th>النتيجة</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.midName)}</td><td class="small">${esc(r.tidName)}</td><td class="num">${fmt(r.value)} ${esc(r.unit)}</td><td class="num dim">${fmt(r.min)}</td><td class="num dim">${fmt(r.max)}</td><td>${(st => st === 'fail' ? '<span class="badge err">راسب</span>' : st === 'pass' ? '<span class="badge ok">ناجح</span>' : `<span class="badge">${M6_LABEL[st][1]}</span>`)(m6State(r))} ${r.known ? '' : conf('est')}</td></tr>`).join('')}</tbody></table></div>`).join('');
+      ${rows.map(m6RowHtml).join('')}</tbody></table></div>`).join('');
     else if (m) body = '<div class="empty">الكمبيوتر لم يعلن عن نتائج Mode 6</div>';
     b.innerHTML = `<div class="card"><div class="row wrap" style="margin-bottom:10px"><div style="flex:1">نتائج الاختبارات الذاتية للمراقبات (يشمل عدّادات الاحتراق الناقص لكل سلندر إن توفرت) ${conf('sure')}</div>${btn('m6Read', 'قراءة')}</div>${m?.error ? `<div class="warn" style="margin-bottom:8px">تعذّرت القراءة: ${esc(m.error)}</div>` : ''}${body}</div>`;
     act(b, '#m6Read', readMode06);

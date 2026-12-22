@@ -678,7 +678,8 @@ export const orderOf = (i, n) => (i === 0 ? 'ابدأ بهذا' : i === n - 1 &&
 const SWAP_TUNE = /سواب|تيون|المركّب|المكينة المركبة/;
 function finish(it, X, sh, kinds) {
   if (!(X.mods?.swap || X.mods?.tune) && it.causes?.length) { const kept = it.causes.filter(c => !(c.area === 'soft' && SWAP_TUNE.test(`${c.t} ${c.why || ''}`))); if (kept.length) it = { ...it, causes: pct(kept) }; }
-  const perm = it.codes.filter(c => kinds[c] && [...kinds[c]].every(k => k === 'perm'));
+  // a known code is explained by its reason: it cannot have been «repaired»
+  const perm = it.codes.filter(c => !knownReason(X.vehicle, c) && kinds[c] && [...kinds[c]].every(k => k === 'perm'));
   const ev = [...(it.evidence || [])];
   if (perm.length) ev.push(`${perm.join('، ')} «دائم» فقط: تأكّد سابقًا والكمبيوتر ما أعاد اختباره بنجاح بعد — ممكن يكون انصلح`);
   const top = it.causes?.[0];

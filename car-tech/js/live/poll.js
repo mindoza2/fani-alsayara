@@ -30,7 +30,7 @@ export function startLive({ fast = [], slow = [], onTick = () => {}, rateMs = 0 
         if (token.stop) return;
         const now = Date.now();
         for (const v of r.values()) {
-          app.live.set(`${v.ecu}:${v.pid}`, { ...v, t: now });
+          app.live.set(`${v.ecu}:${v.pid}`, { t: now, ...v });
           if (v.value != null) {
             const k = `${v.ecu}:${v.pid}`; const h = app.hist.get(k) || []; h.push([now, v.value]); if (h.length > 600) h.splice(0, h.length - 600); app.hist.set(k, h);
           }

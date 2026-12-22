@@ -99,7 +99,7 @@ export function sparkline(values, color = '#3de0ff', w = 120, h = 34) {
 }
 
 /* ---------------- network map ---------------- */
-export const NODE_COLORS = { ok: ['#33e39b', 'سليم'], fault: ['#ff5468', 'فيه عطل'], noresp: ['#8a96a8', 'لا يرد'], unreach: ['#a57bff', 'خارج الوصول'], partial: ['#ffb547', 'يرد — قراءة محدودة'] };
+export const NODE_COLORS = { ok: ['#33e39b', 'سليم'], fault: ['#ff5468', 'فيه عطل'], past: ['#7db4ff', 'أكواد سابقة'], noresp: ['#8a96a8', 'لا يرد'], unreach: ['#a57bff', 'خارج الوصول'], partial: ['#ffb547', 'يرد — قراءة محدودة'] };
 export function netmapSvg(nodes, { busName = 'شبكة CAN' } = {}) {
   const main = nodes.filter(n => n.status !== 'unreach'), out = nodes.filter(n => n.status === 'unreach');
   const per = Math.max(1, Math.ceil(main.length / 2));

@@ -133,14 +133,15 @@ export function chargeRange(v = {}, module = null) {
   const lo = (a, b) => [Math.round((a - d) * 10) / 10, b];
   return { ok: lo(...c.ok), warn: lo(...c.warn), rvc: c.strategy === 'regulated', note: c.note };
 }
-// A self-test row: 'notrun' (cleared, not run yet), 'const' (a calibration value, not a test),
+// A self-test row: 'noanswer' (listed, but its answer never arrived), 'notrun' (cleared, not run yet), 'const' (a calibration value, not a test),
 // 'pass' or 'fail'. Rows saved before 'notRun' existed are judged from their numbers.
 export function m6State(r) {
+  if (r.noAnswer) return 'noanswer';
   if (r.notRun ?? (r.value === 0 && r.min === 0 && r.max === 0)) return 'notrun';
   if (r.mid >= 0x01 && r.mid <= 0x10 && r.tid >= 0x01 && r.tid <= 0x04 && r.min === r.max && r.value === r.min) return 'const';
   return r.pass ? 'pass' : 'fail';
 }
-export const M6_LABEL = { notrun: ['dim', 'ما اشتغل بعد'], const: ['dim', 'قيمة معايرة ثابتة'], pass: ['ok', 'ناجح'], fail: ['bad', 'راسب'] };
+export const M6_LABEL = { noanswer: ['warn', 'ما انقرأ'], notrun: ['dim', 'ما اشتغل بعد'], const: ['dim', 'قيمة معايرة ثابتة'], pass: ['ok', 'ناجح'], fail: ['bad', 'راسب'] };
 
 /* ------------------------------ DTCs ------------------------------ */
 export function dtcFromBytes(a, b) {
@@ -230,6 +231,13 @@ function uasVal(uas, a, b) {
 }
 
 /* ======================= service functions ======================= */
+// An answer lost on the way (phone screen off, link stalled) is asked for once more. Whatever the car did answer,
+// a refusal or its silence (NO DATA) included, is not. from: the computer that must answer.
+export async function requestAgain(elm, hex, timeout, from) {
+  const r = await elm.request(hex, timeout);
+  return /TIMEOUT|WRITEFAIL/.test(r.raw) && !r.msgs.some(m => from == null || parseInt(m.ecu, 16) === from) ? elm.request(hex, timeout) : r;
+}
+
 export class Obd {
   constructor(elm) { this.elm = elm; this.uds = false; this.sup = new Map(); }
   get isCan() { return this.elm.isCan; }
@@ -297,7 +305,7 @@ export class Obd {
     }
     return res;
   }
-  _put(res, ecu, pid, bytes) { res.set(`${ecu}:${pid}`, { ecu, pid, bytes, ...decodePid(pid, bytes) }); }
+  _put(res, ecu, pid, bytes) { res.set(`${ecu}:${pid}`, { ecu, pid, bytes, ...decodePid(pid, bytes), t: Date.now() }); } // t: when it was read, a whole round can take seconds
 
   async readDtcs(mode) {
     await this.elm.functional();
@@ -378,8 +386,9 @@ export class Obd {
     await this.elm.functional();
     const out = new Map();
     for (let base = 0; base <= 0xe0; base += 0x20) {
-      const r = await this.elm.request(modeHex + hex2(base) + extraZero, 4000);
+      const r = await requestAgain(this.elm, modeHex + hex2(base) + extraZero, 4000);
       let more = false;
+      if (!r.msgs.length && /TIMEOUT|WRITEFAIL/.test(r.raw)) out.lost = base; // the list stops here, but the car did not say so
       for (const m of r.msgs) {
         if (m.neg || m.bytes[0] !== parseInt(modeHex, 16) + 0x40 || m.bytes[1] !== base) continue;
         const set = out.get(m.ecu) || new Set(); out.set(m.ecu, set);
@@ -401,11 +410,13 @@ export class Obd {
       return { legacy: true, raw: r.raw, map: new Map() };
     }
     const sup = await this.supportBitmap('06');
-    const out = new Map();
+    if (!sup.size && sup.lost != null) throw new Error('قائمة الاختبارات الذاتية ما وصلت من السيارة — أعد القراءة');
+    const out = new Map(), noAnswer = (mid, name) => ({ mid, tid: null, midName: name, tidName: '', noAnswer: true });
     for (const [ecu, set] of sup) {
       const rows = [];
       for (const mid of [...set].filter(m => m % 0x20 !== 0)) {
-        const r = await this.elm.request('06' + hex2(mid), 4000);
+        const r = await requestAgain(this.elm, '06' + hex2(mid), 4000, parseInt(ecu, 16)), had = rows.length;
+        if (/WRITEFAIL/.test(r.raw)) throw new Error('انقطع الاتصال بالقطعة أثناء قراءة الاختبارات الذاتية — أعد القراءة');
         for (const m of r.msgs) {
           if (m.ecu !== ecu || m.neg || m.bytes[0] !== 0x46 || m.bytes[1] !== mid) continue;
           const b = m.bytes;
@@ -420,7 +431,10 @@ export class Obd {
             rows.push({ mid, tid, midName: midName(mid), tidName: tidName(mid, tid), value: val.v, min: mn.v, max: mx.v, unit: val.unit, known: val.known, pass, notRun });
           }
         }
+        // refused = the car's own answer; 0x78 only promises one
+        if (rows.length === had && !r.msgs.some(m => m.ecu === ecu && m.neg && m.nrc !== 0x78)) rows.push(noAnswer(mid, midName(mid)));
       }
+      if (set.has(sup.lost)) rows.push(noAnswer(sup.lost, 'بقية الاختبارات الذاتية'));
       out.set(ecu, rows);
     }
     return { legacy: false, map: out };

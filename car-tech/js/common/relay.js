@@ -8,6 +8,18 @@ const through = async (d, S) => new Uint8Array(await new Response(new Blob([d]).
 
 export const newCode = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(24)))).replace(/\+/g, '-').replace(/\//g, '_');
 export const goodCode = c => /^[\w-]{32}$/.test(c || '');
+// What a person really pasted → { code }, or { why } in words. The code itself is never repeated: messages are recorded.
+export function cleanCode(raw) {
+  let s = String(raw ?? '').replace(/[\s\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff"'`´«»\u2018-\u201f]/g, '');
+  s = (s.match(/[?&]cast=([^&#]*)/)?.[1] ?? s).replace(/[\u2010\u2011\u2212]/g, '-');
+  if (!s) return { why: 'خانة الرمز فاضية، الصق رمز البث' };
+  if (/[^\w–—-]/.test(s)) return { why: 'الرمز فيه حرف مو مسموح. المسموح: حروف إنجليزية وأرقام و - و _' };
+  // iPhones turn - and -- into one long dash: taken only when a single reading gives 32
+  const dash = (s.match(/[–—]/g) || []).length, miss = 32 - s.length;
+  if (miss > 0 && miss < dash) return { why: 'الجوال غيّر الشرطات (-) اللي في الرمز، انسخه من جديد' };
+  if (miss && miss !== dash) return { why: `الرمز ${s.length} حرف، والمفروض 32` };
+  return { code: s.replace(/[–—]/g, miss ? '--' : '-') };
+}
 export async function room(code) {
   if (!goodCode(code)) throw new Error('رمز البث غير صحيح');
   const id = [...new Uint8Array(await sha('fani-cast-topic|' + code))].slice(0, 16).map(x => x.toString(16).padStart(2, '0')).join('');

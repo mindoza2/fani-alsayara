@@ -126,7 +126,7 @@ export function correlate(ctx) {
     add({
       title: 'كفاءة الحفاز (الدبّة)', codes: cat, circuit: 'o2', score: others.length ? 0.5 : 0.65,
       causes: others.length ? [{ t: 'أعطال أخرى (خلطة/احتراق/حساس O2) تؤثر على الحفاز — أصلحها أولًا', p: 0.6 }, { t: 'الحفاز نفسه', p: 0.4 }] : [{ t: 'الحفاز ضعيف', p: 0.55 }, { t: 'حساس الأكسجين الخلفي', p: 0.25 }, { t: 'تسريب عادم', p: 0.2 }],
-      evidence: [`أكواد: ${list(cat)}`].concat(others.length ? [`أكواد مسبّبة محتملة: ${list(others)}`] : []).concat((ctx.mode06 || []).filter(r => r.mid >= 0x21 && r.mid <= 0x24).map(r => { const f = v => (v == null ? '—' : Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0)); return m6State(r) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) ${r.midName}: ما اشتغل بعد` : `اختبار الدبة الذاتي (Mode 6) ${r.midName}: ${f(r.value)} والحد ${f(r.min)}–${f(r.max)} ← ${r.pass ? 'ناجح' : 'راسب'}`; })),
+      evidence: [`أكواد: ${list(cat)}`].concat(others.length ? [`أكواد مسبّبة محتملة: ${list(others)}`] : []).concat((ctx.mode06 || []).filter(r => r.mid >= 0x21 && r.mid <= 0x24 && !r.noAnswer).map(r => { const f = v => (v == null ? '—' : Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0)); return m6State(r) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) ${r.midName}: ما اشتغل بعد` : `اختبار الدبة الذاتي (Mode 6) ${r.midName}: ${f(r.value)} والحد بين ${f(r.min)} و ${f(r.max)} ← ${r.pass ? 'ناجح' : 'راسب'}`; })),
       steps: [{ t: 'راقب الحساس الخلفي والمكينة حارّة', m: 'فولت O2 بعد الحفاز', e: 'ثابت تقريبًا (0.5–0.8V). إذا يتذبذب مثل الأمامي فالحفاز ضعيف' }],
     });
   }
@@ -181,10 +181,6 @@ export function correlate(ctx) {
     const d = describeDtc(c);
     add({ title: `${c}: ${d.text}`, codes: [c], circuit: circuitFor(c), score: 0.4, conf: 'est', single: true, causes: [], evidence: [], steps: [] }); // the analyst fills it, or says it does not know
   }
-  // A permanent-only code was confirmed in the past and is waiting for a passing re-test — say so
-  const kinds = {}; for (const d of ctx.dtcs) if (d.kind) (kinds[d.code] ||= new Set()).add(d.kind);
-  const permOnly = codes.filter(c => kinds[c] && [...kinds[c]].every(k => k === 'perm'));
-  if (permOnly.length) for (const o of out) { const p = o.codes.filter(c => permOnly.includes(c)); if (p.length) o.evidence.push(`${list(p)} «دائم» فقط: تأكّد سابقًا ثم مُسح أو انطفأت لمبته، والكمبيوتر لم يُعِد اختباره بنجاح بعد — ليس بالضرورة عطلًا نشطًا الآن`); }
   // Trims abnormal without codes
   if (t && !lean.length && !rich.length && (Math.abs(t.all1) > 12 || (t.hasBank2 && Math.abs(t.all2) > 12))) add({
     title: 'تعديل الوقود خارج الطبيعي (بدون كود بعد)', codes: [], circuit: 'lean', score: 0.55, early: true,

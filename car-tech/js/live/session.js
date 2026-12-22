@@ -12,6 +12,7 @@ import { store } from '../common/store.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze, analysisCtx, recorded, AREA } from '../analysis/analyst.js';
 import { enhancedFor, identifyModules, resetEnhanced, enhancedSupported, enhancedCoverage } from '../makes/index.js';
+import { faultCount } from '../analysis/verdict.js';
 import { computeStats, liveFindings } from '../analysis/session-findings.js';
 
 let rec = null, tok = null, timers = [], offs = [], wake = null, dirty = false, pauseTimer = null, beat = 0;
@@ -88,6 +89,7 @@ function ensurePolling() {
 /* ------------------------------ what it records ------------------------------ */
 function onLive() {
   if (!rec) return;
+  if (app.conn.rawVoltage != null) rec.rawVolt = app.conn.rawVoltage; // a frozen adapter's readings are not kept in volt
   for (const [k, v] of app.live) {
     if (!v?.t || v.t <= (rec.seen[k] || 0)) continue;
     rec.seen[k] = v.t;
@@ -107,11 +109,14 @@ function onVolt(v) {
 function onData() {
   if (!rec || app.busy) return; // mid-operation the lists are being rebuilt
   rec.vehicle = { ...rec.vehicle, ...app.vehicle, vinInfo: undefined };
-  const now = Date.now(), present = new Set();
-  for (const d of app.allDtcs()) {
+  const now = Date.now(), present = new Set(), all = app.allDtcs(), n = faultCount(app.vehicle, all);
+  for (const d of all) {
     present.add(d.code);
     const c = rec.codes[d.code] ||= { code: d.code, text: describeDtc(d.code).text, first: now, last: now, kinds: [], modules: [], present: false, gone: [] };
-    if (!c.present) { ev('code', `${c.gone.length ? 'رجع' : 'ظهر'} الكود ${d.code} — ${c.text} (${d.module})`, { code: d.code, kind: 'bad' }); c.present = true; }
+    if (!c.present) {
+      const old = n.past.includes(d.code) ? 'سابق' : n.known.includes(d.code) ? 'معروف' : ''; // read now, not a fault that happened now
+      ev('code', `${old ? `انقرا كود ${old}` : c.gone.length ? 'رجع الكود' : 'ظهر الكود'} ${d.code} — ${c.text} (${d.module})`, { code: d.code, kind: old ? '' : 'bad' }); c.present = true;
+    }
     c.last = now;
     if (!c.kinds.includes(d.kindLabel || d.kind)) c.kinds.push(d.kindLabel || d.kind);
     if (d.module && !c.modules.includes(d.module)) c.modules.push(d.module);
@@ -138,7 +143,7 @@ function onScan({ running, label }) {
   if (app.lastScan && !rec.scans.some(s => s.t === app.lastScan.t)) {
     const s = app.lastScan;
     rec.scans.push({ t: s.t, dtcs: s.dtcs, ecus: s.ecus, readiness: s.readiness, freeze: s.freeze, mode06: s.mode06, mode06Error: s.mode06Error, voltage: s.voltage, protocol: s.protocol, mode09: m09() });
-    ev('scan', `فحص شامل: ${s.dtcs.length} عطل · ${s.ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length} كمبيوتر يرد`);
+    ev('scan', `فحص شامل: ${faultCount(app.vehicle, s.dtcs).text} · ${s.ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length} كمبيوتر يرد`);
     if (app.idents?.length && !rec.idents) ev('op', `قُرئت هوية ${app.idents.length} كمبيوتر`);
     setTimeout(() => { if (rec && !app.busy) { snapState(rec); lastSnap = Date.now(); save(true); } }, 200);
   }
@@ -224,7 +229,7 @@ export async function recoverOpen() {
 export function initSession() {
   app.recorded = () => rec; // the analyst judges on the whole recording, not on the last samples only
   offs.push(bus.on('scan', onScan), bus.on('live', onLive), bus.on('volt', onVolt), bus.on('data', onData), bus.on('conn', onConn), bus.on('elmlog', onLog), bus.on('toast', onToast), bus.on('analyst', onVerdict),
-    bus.on('voltsrc', d => { if (!rec || !d.frozen) return; rec.voltFrozen = true; ev('volt', `فولت القطعة ثابت على ${d.adapter.toFixed(1)}V ما يتغير، وكمبيوتر المكينة يقرا ${d.ecmMin.toFixed(2)}–${d.ecmMax.toFixed(2)}V — من الآن الفولت من كمبيوتر المكينة`, { kind: 'warn' }); }));
+    bus.on('voltsrc', d => { if (!rec || !d.frozen) return; rec.voltFrozen = true; ev('volt', `فولت القطعة ثابت على ${d.adapter.toFixed(1)}V ما يتغير، وكمبيوتر المكينة يقرا بين ${d.ecmMin.toFixed(2)} و ${d.ecmMax.toFixed(2)} فولت — من الآن الفولت من كمبيوتر المكينة`, { kind: 'warn' }); }));
   const flush = () => { if (rec) save(true); };
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {

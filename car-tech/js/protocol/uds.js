@@ -4,7 +4,7 @@
 import { hex2, hex3, hex4, sleep } from '../common/util.js';
 import { NRC } from '../hw/elm.js';
 import { routineBlocked } from './safety.js';
-import { dtcFromBytes } from './obd.js';
+import { dtcFromBytes, requestAgain } from './obd.js';
 import { profileFor } from '../makes/index.js';
 
 // Address ranges probed at run time. Users can add more through the reference library.
@@ -66,9 +66,9 @@ export class ModuleLayer {
     return { found, cancelled: this.cancel };
   }
   async _to(mod) { await this.elm.physical(mod.req, mod.res); }
-  async _req(mod, hex, timeout = 3000) {
+  async _req(mod, hex, timeout = 3000, again = false) {
     const pick = r => r.msgs.find(x => parseInt(x.ecu, 16) === mod.res) || null;
-    let r = await this.elm.request(hex, timeout), m = pick(r);
+    let r = await (again ? requestAgain(this.elm, hex, timeout, mod.res) : this.elm.request(hex, timeout)), m = pick(r);
     // "78 = still working": the final answer comes after a short-listening adapter has stopped, so listen
     // longer and ask again (up to 3 times); the adapter's normal timing comes back whatever happens.
     if (m?.neg && m.nrc === 0x78) {
@@ -87,7 +87,7 @@ export class ModuleLayer {
     await this._to(mod);
     const id = {};
     for (const did of [0xf190, 0xf197, 0xf18c, 0xf195, 0xf187, 0xf18a]) {
-      const { m } = await this._req(mod, '22' + hex4(did), 1500);
+      const { m } = await this._req(mod, '22' + hex4(did), 1500, true);
       if (m && !m.neg && m.bytes[0] === 0x62) id[did] = ascii(m.bytes.slice(3)) || m.bytes.slice(3).map(hex2).join(' ');
       if (m?.neg && m.nrc === 0x11) { id.noUds = true; break; }
     }
@@ -96,8 +96,8 @@ export class ModuleLayer {
     const kwp = id.noUds ? [0x90, 0x97, 0xb0, 0xb4, 0xc1] : mod.gm && !Object.keys(id).length ? [0xb0, 0xb4, 0xc1] : [];
     if (kwp.length) {
       for (const t of kwp) {
-        const { m } = await this._req(mod, '1A' + hex2(t), 1500);
-        if (m && !m.neg && m.bytes[0] === 0x5a) id['1A' + hex2(t)] = (t !== 0xb0 && ascii(m.bytes.slice(2))) || // B0 is one address byte, never text
+        const { m } = await this._req(mod, '1A' + hex2(t), 1500, true);
+        if (m && !m.neg && m.bytes[0] === 0x5a) id['1A' + hex2(t)] = idNumber(t, m.bytes.slice(2)) || (t !== 0xb0 && ascii(m.bytes.slice(2))) || // B0 is one address byte, never text
           m.bytes.slice(2).map(hex2).join(' ');
       }
     }
@@ -260,6 +260,9 @@ export class ModuleLayer {
 
   async done() { await this.elm.clearPhysical(); }
 }
+// KWP identifiers C0–CC hold a software or part number: four bytes are that number even when they happen to spell text.
+// All FF or all zero = never programmed, not a number.
+export function idNumber(id, b) { return id >= 0xc0 && id <= 0xcc && b.length === 4 && !b.every(x => x === 0xff) && b.some(x => x) ? String(parseInt(b.map(hex2).join(''), 16)) : ''; }
 // The first readable run only: some computers pad the text with zeros and leftover bytes after it.
 export function ascii(b) { return String.fromCharCode(...b.map(x => x >= 0x20 && x < 0x7f ? x : 0)).split('\0').map(s => s.trim()).find(s => s.length >= Math.min(3, b.length)) || ''; }
 

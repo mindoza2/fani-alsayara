@@ -5,7 +5,8 @@
 // community sources (see the research notes): «best» = checked against captured answers or a
 // gauge by more than one source, «est» = one source / unverified — the report says which.
 import { hex2, hex3 } from '../../common/util.js';
-import { STD_DIDS, ascii } from '../../protocol/uds.js';
+import { STD_DIDS, ascii, idNumber } from '../../protocol/uds.js';
+import { requestAgain } from '../../protocol/obd.js';
 import { lufiValue } from '../../protocol/lufi.js';
 import { settings } from '../../common/store.js';
 // The app state is handed in by scan/core.js (bindApp) instead of imported: importing it closed 4 import cycles.
@@ -107,9 +108,9 @@ const printable = b => b.length >= 3 && b.every(x => x >= 0x20 && x < 0x7f);
 export function decodeId(did, b) {
   if (!b.length || b.every(x => x === 0xff) || b.every(x => x === 0)) return ''; // empty / never programmed
   if (did === 0x99 && b.length >= 4) { const h = b.slice(0, 4).map(hex2).join(''); return /^\d{8}$/.test(h) ? `${h.slice(0, 4)}-${h.slice(4, 6)}-${h.slice(6, 8)}` : h; }
+  const num = idNumber(did, b); if (num) return num;
   const txt = b.slice(0, b.findLastIndex(x => x !== 0) + 1); // text is padded with zeros
   if (printable(txt)) return String.fromCharCode(...txt).trim();
-  if (b.length === 4 && (did >= 0xc0 && did <= 0xcc)) return String(((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]); // GM part number
   return b.map(hex2).join(' ');
 }
 // The same, as a step inside an operation that already owns the adapter (the full scan).
@@ -131,14 +132,14 @@ export async function identify(step = () => {}, alive = () => {}, { gmlan = true
         await elm.physical(t.req, t.res);
         for (const did of gmlan ? Object.keys(IDS).map(Number) : []) {
           alive(); step(++k / (targets.length * 16), `${t.m}: ${IDS[did]}`);
-          const r = await elm.request('1A' + hex2(did), 800);
+          const r = await requestAgain(elm, '1A' + hex2(did), 800, t.res);
           const m = r.msgs.find(x => parseInt(x.ecu, 16) === t.res);
           if (m && !m.neg && m.bytes[0] === 0x5a && m.bytes[1] === did) { const v = decodeId(did, m.bytes.slice(2)); if (v) fields.push([IDS[did], v]); }
           if (m?.neg && m.nrc === 0x11) break; // this computer does not speak GMLAN identification
         }
         if (!fields.length) for (const did of STD_ID) {
           alive();
-          const r = await elm.request('22' + hex4(did), 800);
+          const r = await requestAgain(elm, '22' + hex4(did), 800, t.res);
           const m = r.msgs.find(x => parseInt(x.ecu, 16) === t.res);
           if (m && !m.neg && m.bytes[0] === 0x62) { const b = m.bytes.slice(3); const v = b.every(x => x === 0xff) || b.every(x => !x) ? '' : ascii(b) || b.map(hex2).join(' '); if (v) fields.push([STD_DIDS[did], did === 0xf190 ? vinOrBlank(v) : v]); }
           if (m?.neg && m.nrc === 0x11) break;
@@ -153,9 +154,7 @@ export async function identify(step = () => {}, alive = () => {}, { gmlan = true
     // what the module scan already read from the other computers
     for (const e of app.ecus.values()) {
       if (!e.ident || e.std) continue;
-      // a GM part number read as 4 raw bytes ("01 5A FD 13") is shown as the number it is
-      const pn = (x, v) => /^1AC[0-9A-C]$|^1ACB$|^1ACC$/i.test(x) && /^([0-9A-F]{2} ){3}[0-9A-F]{2}$/i.test(String(v)) ? String(parseInt(String(v).replace(/ /g, ''), 16)) : String(v);
-      const fields = Object.entries(e.ident).filter(([x, v]) => x !== 'noUds' && !/^(FF ?)+$|^(00 ?)+$/i.test(String(v))).map(([x, v]) => [/^1A/.test(x) ? IDS[parseInt(x.slice(2), 16)] || x : { 61840: 'VIN', 61847: 'اسم النظام', 61836: 'الرقم التسلسلي', 61845: 'إصدار البرنامج', 61831: 'رقم القطعة', 61834: 'المورّد' }[x] || x, x === '61840' || x === '1A90' ? vinOrBlank(v) : pn(x, v)]);
+      const fields = Object.entries(e.ident).filter(([x, v]) => x !== 'noUds' && !/^(FF ?)+$|^(00 ?)+$/i.test(String(v))).map(([x, v]) => [/^1A/.test(x) ? IDS[parseInt(x.slice(2), 16)] || x : { 61840: 'VIN', 61847: 'اسم النظام', 61836: 'الرقم التسلسلي', 61845: 'إصدار البرنامج', 61831: 'رقم القطعة', 61834: 'المورّد' }[x] || x, x === '61840' || x === '1A90' ? vinOrBlank(v) : String(v)]);
       if (fields.length) out.push({ ecu: e.addr || e.key, name: e.name, fields });
     }
     app.idents = out;

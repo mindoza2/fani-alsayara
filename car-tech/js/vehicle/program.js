@@ -12,10 +12,12 @@ export function programOf(mode09, idents = []) {
 }
 // A value once saved as raw bytes ("33 39 …") and now read as the text those bytes spell is the same value.
 const plain = v => { const b = /^([0-9A-F]{2} )+[0-9A-F]{2}$/i.test(v) ? v.split(' ').map(x => parseInt(x, 16)) : null; while (b?.at(-1) === 0) b.pop(); return b?.length && b.every(x => x >= 0x20 && x < 0x7f) ? String.fromCharCode(...b).trim() : v; };
+// Up to v20 a software number was saved as the letters its four bytes happen to spell (01 3F 3C 5D → «?<]»).
+const letters = v => /^\d{5,10}$/.test(v) ? [24, 16, 8, 0].map(s => (+v / 2 ** s) & 255).filter(x => x >= 0x20 && x < 0x7f).map(x => String.fromCharCode(x)).join('').trim() : null;
 // Only what both readings hold is compared: a computer that stayed silent did not change.
 export function programChanges(old, now) {
   const out = [];
-  for (const [ecu, f] of Object.entries(now || {})) for (const [k, v] of Object.entries(f)) { const was = old?.[ecu]?.[k]; if (was && plain(was) !== plain(v)) out.push({ ecu, what: k, from: was, to: v }); }
+  for (const [ecu, f] of Object.entries(now || {})) for (const [k, v] of Object.entries(f)) { const was = old?.[ecu]?.[k]; if (was && plain(was) !== plain(v) && !(/^رقم برنامج/.test(k) && was === letters(v))) out.push({ ecu, what: k, from: was, to: v }); }
   return out;
 }
 export function mergeProgram(old, now) {

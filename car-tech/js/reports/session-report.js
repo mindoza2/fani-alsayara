@@ -1,5 +1,5 @@
 import { decodeVin } from '../vehicle/vin.js';
-import { computeStats, liveFindings, stateStats, STATES } from '../analysis/session-findings.js';
+import { computeStats, liveFindings, sessionTrims, stateStats, STATES } from '../analysis/session-findings.js';
 // The full session report: everything recorded from the first scan until the adapter was
 // disconnected — summary, the drive, every code and when it came and went, the analysis of each
 // fault, every live value with its range check and chart, charging, every scan with its readiness,
@@ -11,7 +11,8 @@ import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
 import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
-import { analysisCard } from './scan-report.js';
+import { analysisCard, codesLine, ecuState, m6Lost, PAST } from './scan-report.js';
+import { kindOf } from '../analysis/verdict.js';
 import { PIDS } from '../protocol/obd.js';
 import { enhancedPidInfo, enhancedTag, profileFor, subText } from '../makes/index.js';
 
@@ -28,7 +29,7 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}td,th{padding:5px 7px
 details{margin:6px 0}summary{cursor:pointer;color:#9fd8ff}.log{font-family:Consolas,monospace;font-size:11.5px;direction:ltr;white-space:pre-wrap;max-height:420px;overflow:auto;background:#070c14;border-radius:8px;padding:8px}
 a.dl{display:inline-block;background:#2f7bff;color:#fff;border-radius:10px;padding:8px 14px;text-decoration:none;margin:4px 0}
 @media print{body{background:#fff;color:#000}.card,.kpi,.ch{background:#fff;border-color:#ccc}th{background:#fff}}`;
-const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم' };
+const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
 // What each standard value means (for anyone reading the report)
 const DESC = {
   0x03: 'هل الكمبيوتر يتحكم بالخلطة من حساسات الأكسجين (حلقة مغلقة) أو من جداول ثابتة (مفتوحة: تشغيل بارد أو تسارع قوي).',
@@ -71,15 +72,14 @@ function chart(pts, t0, t1, col, unit) {
 }
 
 // Which computers answered, whether their codes were really read, and what was asked for and never came.
-const ECU_ST = { ok: 'سليم', fault: 'فيه عطل', noresp: 'لا يرد', unreach: 'خارج الوصول', partial: 'قراءة محدودة' };
 function coverageHtml(r, scan, name) {
   let h = '';
   if (scan?.ecus?.length) h += `<h3>الكمبيوترات (آخر حالة)</h3><div class="card"><table><tr><th>الكمبيوتر</th><th>الحالة</th><th>الأكواد</th></tr>${scan.ecus.map(e => {
     const cs = [...new Set([...['stored', 'pending', 'perm'].flatMap(k => e.dtcs?.[k] || []), ...(e.dtcs?.mfr || []).map(d => d.code)])];
-    const unread = e.readError || ['noresp', 'unreach'].includes(e.status);
+    const [stC, stT] = ecuState(r.vehicle, e), unread = e.readError || ['noresp', 'unreach'].includes(e.status);
     const got = new Set(Object.values(r.series || {}).filter(s => 'std:' + s.ecu === e.key && typeof s.pid === 'number').map(s => s.pid));
     const all = (e.pids || []).filter(p => p % 0x20 !== 0);
-    return `<tr><td>${esc(name(e.name))}${e.addr ? `<div class="dim"><bdi>${esc(e.addr)}</bdi></div>` : ''}${all.length ? `<div class="dim">يعلن ${all.length} قيمة، منها ${all.filter(p => got.has(p)).length} مسجّلة لايف</div>` : ''}${e.note ? `<div class="dim">${esc(e.note)}</div>` : ''}</td><td>${esc(ECU_ST[e.status] || e.status || '')}</td><td>${cs.length ? cs.map(c => `<span class="mono" style="display:inline-block">${esc(c)}</span>`).join(' ') : unread ? '' : 'ما فيه أكواد'}${unread ? `<div class="warn">${cs.length ? 'القائمة قد تكون ناقصة' : 'أعطاله غير مقروءة'}${e.readError ? ': ' + esc(e.readError) : ''}</div>` : ''}${e.proto ? `<div class="dim">طريقة القراءة: ${esc(e.proto)}</div>` : ''}</td></tr>`;
+    return `<tr><td>${esc(name(e.name))}${e.addr ? `<div class="dim"><bdi>${esc(e.addr)}</bdi></div>` : ''}${all.length ? `<div class="dim">يعلن ${all.length} قيمة، منها ${all.filter(p => got.has(p)).length} مسجّلة لايف</div>` : ''}${e.note ? `<div class="dim">${esc(e.note)}</div>` : ''}</td><td><span class="${stC}">${esc(stT)}</span></td><td>${cs.length ? cs.map(c => `<span class="mono" style="display:inline-block">${esc(c)}</span>`).join(' ') : unread ? '' : 'ما فيه أكواد'}${unread ? `<div class="warn">${cs.length ? 'القائمة قد تكون ناقصة' : 'أعطاله غير مقروءة'}${e.readError ? ': ' + esc(e.readError) : ''}</div>` : ''}${e.proto ? `<div class="dim">طريقة القراءة: ${esc(e.proto)}</div>` : ''}</td></tr>`;
   }).join('')}</table></div>`;
   const names = st => (r.enhanced || []).filter(x => x.state === st).map(x => `${x.name} (${x.mod})`);
   if (r.enhanced?.length) h += `<div class="card"><b>قراءات الصانع الخاصة</b>: ${names(true).length} ردّت من ${r.enhanced.length}${[[false, 'السيارة رفضتها أو ما ردّت'], [null, 'ما وصلها الدور قبل نهاية الجلسة']].map(([st, t]) => names(st).length ? `<div class="dim">${t} (${names(st).length}): ${esc(names(st).join('، '))}</div>` : '').join('')}</div>`;
@@ -122,7 +122,7 @@ function catEvidence(r, codes) {
     const flips = x => { let n = 0; for (let i = 1; i < x.pts.length; i++) if ((x.pts[i - 1][1] - 0.45) * (x.pts[i][1] - 0.45) < 0) n++; return n; };
     if (b) out.push(`في التسجيل: الحساس الخلفي للبنك ${bank} تحرّك ${n2(span(b))}V وعبر منتصف 0.45V ${flips(b)} مرة${f ? ` (الأمامي ${flips(f)} مرة)` : ''}${o ? ` — الخلفي للبنك ${bank === 1 ? 2 : 1} تحرّك ${n2(span(o))}V فقط` : ''}${span(b) > 0.5 ? (modsOf(r.vehicle).catOff ? ' — الخلفي يقلّد الأمامي: طبيعي لأن الدبة محذوفة' : ' — الخلفي يقلّد الأمامي: الدبة ما تخزّن أكسجين') : ''}`);
     const m6 = ((r.final?.mode06 || (r.scans || []).at(-1)?.mode06) || []).flatMap(x => x.rows || []).filter(x => x.mid === (bank === 1 ? 0x21 : 0x22));
-    for (const x of m6) out.push(m6State(x) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما اشتغل بعد (الأكواد ممسوحة قريب)` : `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)} ← ${M6_LABEL[m6State(x)][1]}`);
+    for (const x of m6) out.push(x.noAnswer ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما انقرأ، ما وصل رد الكمبيوتر وقت الفحص` : m6State(x) === 'notrun' ? `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ما اشتغل بعد (الأكواد ممسوحة قريب)` : `اختبار الدبة الذاتي (Mode 6) للبنك ${bank}: ${n2(x.value)} والحد بين ${n2(x.min)} و ${n2(x.max)} ← ${M6_LABEL[m6State(x)][1]}`);
   }
   return out;
 }
@@ -164,8 +164,12 @@ function buildSessionReport(r) {
   const mfrOf = code => { for (const sc of [...(r.scans || [])].reverse()) for (const e of sc.ecus || []) { const d = (e.dtcs?.mfr || []).find(x => x.code === code); if (d) return d; } return {}; };
   for (const c of codes) { const d = mfrOf(c.code); c.ftb ??= d.ftb; c.status ??= d.status; c.subs ??= d.sub != null ? [d.sub] : null; const dd = describeDtc(c.code); if (dd.conf !== 'est') c.text = dd.text; }
   // codes that are normal on this car take one line, not the headline (older sessions are judged the same way)
-  const isKnown = c => knownReason(v, c), knownCodes = codes.filter(c => isKnown(c.code)), faults = codes.filter(c => !isKnown(c.code));
-  const items = (r.analysis?.items || []).map(it => ({ ...it, known: it.codes.length > 0 && it.codes.every(isKnown) })).sort((a, b) => a.known - b.known);
+  const isKnown = c => knownReason(v, c), knownCodes = codes.filter(c => isKnown(c.code)), unknown = codes.filter(c => !isKnown(c.code));
+  // a past code: every report of it says so (the recorded words, or the status byte of an older recording)
+  const seenAs = c => [...(r.scans || []), r.final].flatMap(s => s?.dtcs || []).filter(d => d.code === c.code);
+  const isPast = c => { const k = c.kinds.filter(x => !['سابق', 'history'].includes(x)), ds = seenAs(c); return !k.length ? c.kinds.length > 0 : k.every(x => ['مخزّن', 'stored'].includes(x)) && (ds.length ? ds : [c]).every(d => kindOf(d) === 'history'); };
+  const past = unknown.filter(isPast), faults = unknown.filter(c => !past.includes(c));
+  const items = (r.analysis?.items || []).map(it => ({ ...it, known: it.codes.length > 0 && it.codes.every(isKnown) && isKnown(it.codes[0]) })).sort((a, b) => !!a.known - !!b.known);
   const ecuNames = Object.fromEntries(((r.final?.ecus || (r.scans || []).at(-1)?.ecus) || []).filter(e => /^std:/.test(e.key || '')).map(e => [e.key.slice(4), e.name]));
   const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
@@ -174,6 +178,7 @@ function buildSessionReport(r) {
   const hasWarm = F.some(f => /حرارة المكينة/.test(f.t)), hasCharge = !!S.ecmV;
   const flags = [];
   if (faults.length) flags.push(['bad', `${faults.length} كود عطل ظهر خلال الجلسة${faults.every(c => c.present) ? '' : ` (${faults.filter(c => !c.present).length} اختفى قبل النهاية)`}`]);
+  if (past.length) flags.push(['', `${past.map(c => c.code).join('، ')}: ${past.length > 1 ? 'أكواد سابقة محفوظة' : 'كود سابق محفوظ'} في الذاكرة من قبل، مو حاصل الحين`]);
   if (knownCodes.length) flags.push(['', `أكواد معروفة وطبيعية في هالسيارة: ${knownCodes.map(c => `${c.code} (${isKnown(c.code)})`).join('، ')}`]);
   for (const x of (v.programLog || []).filter(x => x.t >= t0 && x.t <= t1)) flags.push(['warn', `برمجة السيارة تغيّرت عن آخر مرة: ${x.changes.map(c => `${PROGRAM_LABEL[c.what] || c.what} كان ${c.from} وصار ${c.to}`).join('، ')}`]);
   if (S.maxEct > 108) flags.push(['bad', `حرارة المكينة وصلت ${n2(S.maxEct)}°C${S.hotSec ? ` (فوق 108°C لمدة ${dur(S.hotSec * 1000)})` : ''}`]);
@@ -221,8 +226,8 @@ function buildSessionReport(r) {
   }
 
   // ---------- 3. codes ----------
-  h += '<h2>الأعطال خلال الجلسة</h2>';
-  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.subs?.length ? `<div class="dim">${esc(c.subs.map(x => subText(v, x)).join('، '))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : `<div class="card ok">${esc(noFaultText(((r.scans || []).at(-1) || r.final)?.ecus, 'ما ظهر أي كود عطل خلال الجلسة'))}.</div>`;
+  h += `<h2>${codes.length && !faults.length ? 'الأكواد المسجّلة (ما ظهر عطل جديد)' : 'الأعطال خلال الجلسة'}</h2>`;
+  h += codes.length ? `<div class="card"><table><tr><th>الكود</th><th>الشرح</th><th>الحالة</th><th>الظهور</th><th>ملاحظة</th></tr>${codes.sort((a, b) => a.first - b.first).map(c => `<tr><td class="mono">${esc(c.code)}</td><td>${esc(c.text)}<div class="dim">${esc(c.modules.map(nameOf0x).join('، '))}</div></td><td>${esc(past.includes(c) ? PAST : c.kinds.map(k => KIND[k] || k).join('، '))}${c.ftb != null ? `<div class="dim">نوع العطل: ${esc(ftbText(c.ftb))}</div>` : ''}${c.subs?.length ? `<div class="dim">${esc(c.subs.map(x => subText(v, x)).join('، '))}</div>` : ''}${c.status != null ? `<div class="dim">الحالة: ${esc(dtcStatusText(c.status))}</div>` : ''}</td><td class="mono">${rel(c.first, t0)}<br>${rel(c.last, t0)}</td><td>${c.present && isKnown(c.code) ? '<span class="ok">معروف وطبيعي</span>' : c.present && past.includes(c) ? '<span class="dim">محفوظ في الذاكرة</span>' : c.present ? '<span class="bad">موجود عند النهاية</span>' : '<span class="ok">اختفى</span>'}${c.gone.length > 1 || (c.gone.length && c.present) ? ` <span class="warn">رجع بعد المسح</span>` : ''}</td></tr>`).join('')}</table></div>` : `<div class="card ok">${esc(noFaultText(((r.scans || []).at(-1) || r.final)?.ecus, 'ما ظهر أي كود عطل خلال الجلسة'))}.</div>`;
 
   // ---------- 4. analysis ----------
   if (r.analysis?.items?.length) {
@@ -285,21 +290,25 @@ function buildSessionReport(r) {
 
   // ---------- 6. charging ----------
   h += '<h2>البطارية والشحن</h2><div class="card">';
-  if (S.atrvFlat != null) h += `<div class="warn">فولت القطعة ثابت على ${n2(S.atrvFlat)}V طول الجلسة — القطعة ما تقيس الفولت فعليًا، فالأرقام هنا من كمبيوتر المكينة.</div>`;
+  if (S.atrvFlat != null || S.atrvFrozen) h += `<div class="warn">فولت القطعة ثابت ${S.atrvFlat != null ? `على ${n2(S.atrvFlat)}V` : 'ما يتغير'} طول الجلسة — القطعة ما تقيس الفولت فعليًا${S.vFrom === 'ecm' ? '، فالأرقام هنا من كمبيوتر المكينة' : ''}.</div>`;
   h += `<div>والمكينة شغالة: ${S.vRunMin != null ? `${n2(S.vRunMin)}–${n2(S.vRunMax)}V${S.vRunAvg != null ? ` (متوسط ${n2(S.vRunAvg)}V)` : ''}` : '—'} · والمكينة طافية: ${S.vOffMin != null ? `${n2(S.vOffMin)}–${n2(S.vOffMax)}V` : '—'} <span class="dim">(${S.vFrom === 'ecm' ? 'من كمبيوتر المكينة' : 'من القطعة'})</span></div>`;
   if (S.ecmV) h += `<div class="dim">كمبيوتر المكينة والمكينة شغالة: ${n2(S.ecmV.min)}–${n2(S.ecmV.max)}V · أول الجلسة ${n2(S.ecmV.firstAvg)}V · آخرها ${n2(S.ecmV.lastAvg)}V${S.ecmV.slope10 != null ? ` · الاتجاه ${S.ecmV.slope10 >= 0 ? '+' : ''}${n2(S.ecmV.slope10)}V كل 10 دقائق` : ''}</div>`;
   if (rvcCar) h += `<div class="dim">${esc(chargeRange(v).note)} (كمبيوتر المكينة يقرا أقل من البطارية بحوالي 0.2 فولت).</div>`;
   const vChart = S.vFrom === 'ecm' ? Object.values(r.series || {}).find(x => x.pid === 0x42 && x.ecu === '7E8' && !x.text)?.pts : r.volt;
   if (vChart?.length > 1) h += `<div class="ch" style="margin-top:6px"><div class="dim">${S.vFrom === 'ecm' ? 'فولت كمبيوتر المكينة' : (r.volt || []).every(p => p[2] === 'ecm') ? 'فولت كمبيوتر المكينة' : (r.volt || []).some(p => p[2] === 'ecm') ? 'فولت البطارية: من القطعة، ومن كمبيوتر المكينة بعد ما تجمّد فولت القطعة' : 'فولت البطارية من القطعة'}</div>${chart(vChart, t0, t1, '#ffb547', 'V')}</div>`;
   const pc = x => x == null ? 'ما توفّر' : n2(x) + '%';
-  if (r.trims) h += `<div class="dim" style="margin-top:6px">تعديل الوقود الكلي (قصير+طويل): خمول بنك1 ${pc(r.trims.idle1)} · سير بنك1 ${pc(r.trims.cruise1)}${r.trims.hasBank2 ? ` · خمول بنك2 ${pc(r.trims.idle2)} · سير بنك2 ${pc(r.trims.cruise2)}` : ''}${r.trims.pattern === 'vacuum' ? ' — النمط يشبه تسريب هواء (فقير على الخمول ويتحسن مع الدوران)' : r.trims.pattern === 'delivery' ? ' — النمط يشبه ضعف وقود/MAF (يزيد الفقر مع الحِمل)' : ''}</div>`;
+  // the whole recording by engine state; the saved figures cover only its last part
+  const whole = sessionTrims(r), tr = whole || r.trims;
+  // a pattern needs both states, and a leak or weak fuel also needs the mixture to be lean where it would show
+  const pattern = tr?.idle1 == null || tr.cruise1 == null ? '' : tr.pattern === 'vacuum' && tr.idle1 > 5 ? 'بنك1 يشبه تسريب هواء (فقير على الخمول ويتحسن مع الدوران)' : tr.pattern === 'delivery' && tr.cruise1 > 5 ? 'بنك1 يشبه ضعف وقود أو MAF (يزيد الفقر مع الحِمل)' : '';
+  if (tr) h += `<div class="dim" style="margin-top:6px">تعديل الوقود الكلي (قصير+طويل)${whole ? '' : '، من آخر جزء في الجلسة فقط'}: خمول بنك1 ${pc(tr.idle1)} · سير بنك1 ${pc(tr.cruise1)}${tr.hasBank2 ? ` · خمول بنك2 ${pc(tr.idle2)} · سير بنك2 ${pc(tr.cruise2)}` : ''}${pattern && ' — ' + pattern}</div>`;
   h += '</div>';
 
   // ---------- 7. scans ----------
   const scans = r.scans || [];
   h += `<h2>الفحوصات (${scans.length})</h2>`;
   const lastScan = scans[scans.length - 1] || r.final;
-  for (const s of scans) h += `<div class="card"><b>فحص ${rel(s.t, t0)}</b> — ${s.dtcs.length} عطل${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
+  for (const s of scans) h += `<div class="card"><b>فحص ${rel(s.t, t0)}</b> — ${esc(codesLine(v, s.dtcs, s.ecus)[1])}${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
   if (lastScan) {
     const rd = (lastScan.readiness || []).filter(x => x && Array.isArray(x.mons));
     if (rd.length) {
@@ -312,13 +321,14 @@ function buildSessionReport(r) {
     const noFf = (lastScan.freeze || []).filter(f => f.none);
     if (noFf.length) h += `<div class="card dim">لقطة اللحظة: ما فيه لقطة محفوظة في ${esc(noFf.map(f => who(f.ecu)).join('، '))}.</div>`;
     if (lastScan.mode06Error) h += `<div class="card warn">نتائج الاختبارات الذاتية (Mode 6) ما انقرت: ${esc(lastScan.mode06Error)}</div>`;
-    const m6 = (lastScan.mode06 || []).flatMap(x => (x.rows || []).map(row => ({ ...row, ecu: x.ecu })));
-    if (m6.length) {
+    const m6all = (lastScan.mode06 || []).flatMap(x => (x.rows || []).map(row => ({ ...row, ecu: x.ecu })));
+    const lost = m6all.filter(x => x.noAnswer), m6 = m6all.filter(x => !x.noAnswer);
+    if (m6all.length) {
       // a test that has not run since the codes were cleared reads all zeros — that is not a pass
       const row = x => { const st = m6State(x), [c, t] = M6_LABEL[st]; return `<tr><td>${esc(x.midName || '')} ${esc(x.tidName || '')}<div class="dim">${esc(who(x.ecu))}</div></td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.value)} ${esc(x.unit || '')}`}</td><td class="mono">${st === 'notrun' ? '—' : `${n2(x.min)}–${n2(x.max)}`}</td><td><span class="${c}">${t}</span>${st === 'fail' && x.mid >= 0x35 && x.mid <= 0x38 && m.noVVT ? '<div class="dim">المكينة المركّبة ما فيها VVT: النظام مو موجود في المكينة المركّبة — المعايرة لازم تلغيه</div>' : ''}</td></tr>`; };
       const real = m6.filter(x => ['pass', 'fail'].includes(m6State(x))), rest = m6.filter(x => !real.includes(x));
       const nf = real.filter(x => m6State(x) === 'fail').length, nr = rest.filter(x => m6State(x) === 'notrun').length;
-      h += `<h3>نتائج الاختبارات الذاتية (Mode 6)</h3><div class="card"><div>${real.length} اختبار اشتغل: ${nf ? `<span class="bad">${nf} راسب</span>` : '<span class="ok">كلها ناجحة</span>'}${nr ? ` · <span class="warn">${nr} ما اشتغل بعد</span> (الكمبيوتر ما أعاد الاختبار من آخر مسح للأكواد)` : ''}</div>`;
+      h += `<h3>نتائج الاختبارات الذاتية (Mode 6)</h3><div class="card"><div>${real.length} اختبار اشتغل${!real.length ? '' : nf ? `: <span class="bad">${nf} راسب</span>` : ': <span class="ok">كلها ناجحة</span>'}${nr ? ` · <span class="warn">${nr} ما اشتغل بعد</span> (الكمبيوتر ما أعاد الاختبار من آخر مسح للأكواد)` : ''}</div>${m6Lost(lost, x => `${x.midName || ''} (${who(x.ecu)})`)}`;
       if (real.length) h += `<table><tr><th>الاختبار</th><th>القيمة</th><th>الحد</th><th>النتيجة</th></tr>${real.map(row).join('')}</table>`;
       if (rest.length) h += `<details><summary>${rest.length} سطر ما اشتغل بعد أو قيمة معايرة ثابتة</summary><table><tr><th>الاختبار</th><th>القيمة</th><th>الحد</th><th>الحالة</th></tr>${rest.map(row).join('')}</table></details>`;
       h += '</div>';

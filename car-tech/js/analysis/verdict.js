@@ -3,17 +3,28 @@
 import { knownReason } from '../vehicle/mods.js';
 
 const count = n => n === 1 ? 'عطل واحد' : n === 2 ? 'عطلين' : n <= 10 ? `${n} أعطال` : `${n} عطل`;
+// The status byte wins over the reported kind: a code kept in memory that is not failing is past, and was once saved as «stored».
+export const kindOf = d => (typeof d.status === 'number' && !(d.status & 0x07) ? 'history' : d.kind);
+// The codes sorted once for every screen and report: new faults, past ones, and those normal on this car.
+export function faultCount(vehicle, dtcs = []) {
+  const byCode = new Map(); for (const d of dtcs) byCode.set(d.code, (byCode.get(d.code) || []).concat(kindOf(d)));
+  const now = [], past = [], known = [];
+  for (const [code, kinds] of byCode) (knownReason(vehicle, code) ? known : kinds.every(k => k === 'history') ? past : now).push(code);
+  const codes = n => n === 1 ? 'كود' : n === 2 ? 'كودين' : n <= 10 ? `${n} أكواد` : `${n} كود`;
+  const text = !byCode.size ? 'ما ظهرت أكواد' : [now.length ? count(now.length) : 'ما ظهر عطل جديد',
+    past.length && (past.length === 1 ? 'كود سابق واحد' : `${codes(past.length)} سابقة`),
+    known.length && (known.length === 1 ? 'كود معروف وطبيعي' : `${codes(known.length)} معروفة وطبيعية`)].filter(Boolean).join(' · ');
+  return { now, past, known, text };
+}
 // → { level: 'none' | 'bad' | 'warn' | 'ok', t, why: [..], known: 'P0430 (…)' | '' }
 export function carVerdict({ scanned, partial, vehicle = {}, dtcs = [], ecus = [], rs = null, mil = false, km = null, warmups = null }) {
   if (!scanned) return { level: 'none', t: 'السيارة ما انفحصت بعد', why: ['شغّل الفحص الشامل عشان يطلع الحكم.'], known: '' };
-  const byCode = new Map(); for (const d of dtcs) byCode.set(d.code, (byCode.get(d.code) || []).concat(d.kind));
-  const known = [], now = [], past = [];
-  for (const [code, kinds] of byCode) { const why = knownReason(vehicle, code); if (why) known.push(`${code} (${why})`); else (kinds.every(k => k === 'history') ? past : now).push(code); }
+  const { now, past, known: knownCodes } = faultCount(vehicle, dtcs), known = knownCodes.map(c => `${c} (${knownReason(vehicle, c)})`);
   const out = { known: known.join('، ') };
   const unread = ecus.filter(e => e.status !== 'unreach' && (e.readError || e.ghost));
   const gaps = [];
   if (past.length) gaps.push(`أكواد سابقة ما هي نشطة: ${past.join('، ')}`);
-  if (mil && !byCode.size) gaps.push('لمبة المكينة مضاءة وما انقرا كود يفسرها');
+  if (mil && !dtcs.length) gaps.push('لمبة المكينة مضاءة وما انقرا كود يفسرها');
   if (partial) gaps.push('الفحص الشامل ما تشغّل، انقرت الأكواد القياسية فقط');
   if (!ecus.some(e => !e.ghost && e.status !== 'unreach')) gaps.push('ما ردّ أي كمبيوتر');
   if (unread.length) gaps.push(`أعطاله غير مقروءة: ${unread.map(e => e.name).join('، ')}`);

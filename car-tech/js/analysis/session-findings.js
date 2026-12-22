@@ -1,7 +1,7 @@
 // What a recorded session says: the numbers (computeStats) and the verdicts on them (liveFindings).
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
 import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
-import { linreg, maxOf, minOf } from '../common/util.js';
+import { maxOf, minOf } from '../common/util.js';
 import { modsOf, knownTest } from '../vehicle/mods.js';
 import { enhancedPidInfo, enhancedOrder, profileFor } from '../makes/index.js';
 const byPid = (r, pid, ecu) => { const all = Object.values(r.series || {}).filter(s => s.pid === pid && !s.text && s.pts.length && (!ecu || s.ecu === ecu)); return all.find(s => s.ecu === '7E8') || all.sort((a, b) => b.pts.length - a.pts.length)[0] || null; };
@@ -12,6 +12,25 @@ function at(s, t, win = 15000) { // value of a series at time t (last point befo
 }
 const spanOf = v => v.length ? maxOf(v) - minOf(v) : 0;
 const startsOf = rpm => { const s = (rpm?.pts || []).filter((p, i, a) => i && p[1] > 400 && a[i - 1][1] <= 400).map(p => p[0]); return t => s.some(x => t >= x && t - x < 5000); };
+const median = v => [...v].sort((a, b) => a - b)[v.length >> 1];
+// Hard launches (sign 1) and stops (-1), each manoeuvre once. A value is stamped when its whole poll ends, and one poll
+// in five is much longer than the rest, so the time between two points can be recorded far too short. The change really
+// began after the previous poll had ended: only one that is hard even over that longest possible time counts.
+function hardMoves(r, spd, sign, limit) {
+  const polls = [...new Set(Object.values(r.series || {}).flatMap(s => s.pts.map(p => p[0])))].sort((a, b) => a - b), P = spd.pts;
+  let n = 0, end = -Infinity, k = 0;
+  for (let i = 0; i < P.length; i++) {
+    while (polls[k] < P[i][0]) k++;
+    if (!k) continue; // no earlier poll: how long the first change took is unknown
+    const from = polls[k - 1];
+    for (let j = i + 1; j < P.length && P[j][0] - P[i][0] <= 3000; j++) {
+      if (sign * (P[j][1] - P[i][1]) / ((P[j][0] - from) / 1000) < limit) continue;
+      if (P[i][0] - end > 3000) n++;
+      end = Math.max(end, P[j][0]);
+    }
+  }
+  return n;
+}
 export function computeStats(r) {
   const S = { dur: (r.tEnd || Date.now()) - r.t };
   const spd = byPid(r, 0x0d), rpm = byPid(r, 0x0c), ect = byPid(r, 0x05) || byPid(r, 0x67), rt = byPid(r, 0x1f), dclr = byPid(r, 0x31);
@@ -26,14 +45,14 @@ export function computeStats(r) {
   const ranThrough = (a, b) => { if (!rt) return null; const v0 = at(rt, a, 30000), v1 = rt.pts.find(p => p[0] >= b)?.[1]; if (v0 == null || v1 == null) return null; const exp = (b - a) / 1000; return v1 - v0 >= exp * 0.75 - 5 && v1 - v0 <= exp * 1.25 + 10; };
   const stayed = (a, b) => { if (!dclr) return null; const v0 = at(dclr, a, 60000), v1 = dclr.pts.find(p => p[0] >= b)?.[1]; return v0 == null || v1 == null ? null : v1 - v0 < 1; };
   for (const g of S.gaps) { g[2] = ranThrough(g[0], g[1]); g[3] = stayed(g[0], g[1]); }
-  let dist = 0, moving = 0, idle = 0, run = 0, hardA = 0, hardB = 0, maxSpd = 0, maxRpm = 0, idleGap = 0, runGap = 0;
+  let dist = 0, moving = 0, idle = 0, run = 0, maxSpd = 0, maxRpm = 0, idleGap = 0, runGap = 0;
   if (spd) for (let i = 1; i < spd.pts.length; i++) {
     const [t0, v0] = spd.pts[i - 1], [t1, v1] = spd.pts[i], dt = (t1 - t0) / 1000;
     if (dt <= 0 || dt > 15) continue;
     dist += ((v0 + v1) / 2) * dt / 3600;
     if (v0 > 3) moving += dt;
-    if (dt <= 3) { const a = (v1 - v0) / dt; if (a >= 12) hardA++; if (a <= -14) hardB++; }
   }
+  const hardA = spd ? hardMoves(r, spd, 1, 12) : 0, hardB = spd ? hardMoves(r, spd, -1, 14) : 0;
   if (spd) maxSpd = Math.max(0, ...spd.pts.map(p => p[1]));
   if (rpm) {
     maxRpm = Math.max(0, ...rpm.pts.map(p => p[1]));
@@ -54,9 +73,10 @@ export function computeStats(r) {
   // battery: the adapter's reading — unless it never moved while the engine computer's did
   const ecmV = byPid(r, 0x42, '7E8') || byPid(r, 0x42);
   const ad = (r.volt || []).filter(p => !p[2] || p[2] === 'adapter').map(p => p[1]);
-  S.atrvFlat = r.voltFrozen || (ad.length >= 8 && spanOf(ad) < 0.05 && ecmV && spanOf(ecmV.pts.map(p => p[1])) >= 0.15) ? (ad.at(-1) ?? null) : null;
-  const vsrc = S.atrvFlat != null && ecmV ? ecmV.pts.map(p => [p[0], p[1]]) : (r.volt || []).filter(p => !(S.atrvFlat != null && (!p[2] || p[2] === 'adapter')));
-  S.vFrom = S.atrvFlat != null || (vsrc.length && vsrc.every(p => p[2] === 'ecm')) ? 'ecm' : 'adapter';
+  S.atrvFrozen = !!r.voltFrozen || !!(ad.length >= 8 && spanOf(ad) < 0.05 && ecmV && spanOf(ecmV.pts.map(p => p[1])) >= 0.15);
+  S.atrvFlat = S.atrvFrozen ? r.rawVolt ?? ad.at(-1) ?? null : null; // the number it is stuck on, when known
+  const vsrc = S.atrvFrozen && ecmV ? ecmV.pts.map(p => [p[0], p[1]]) : (r.volt || []).filter(p => !(S.atrvFrozen && (!p[2] || p[2] === 'adapter')));
+  S.vFrom = S.atrvFrozen || (vsrc.length && vsrc.every(p => p[2] === 'ecm')) ? 'ecm' : 'adapter';
   const vRun = [], vOff = [];
   for (const [t, v] of vsrc) { if (settled(t)) vRun.push(v); else if (engineOn(t) === false) vOff.push(v); }
   if (vRun.length) { S.vRunMin = minOf(vRun); S.vRunMax = maxOf(vRun); S.vRunAvg = vRun.reduce((a, b) => a + b, 0) / vRun.length; }
@@ -68,7 +88,12 @@ export function computeStats(r) {
       const v = P.map(p => p[1]);
       S.ecmV = { min: minOf(v), max: maxOf(v), avg: v.reduce((a, b) => a + b, 0) / v.length, n: v.length, ecu: ecmV.ecu };
       const span = (P.at(-1)[0] - P[0][0]) / 60000;
-      if (span >= 8) { const lr = linreg(P.map(p => (p[0] - P[0][0]) / 600000), v); if (lr) { S.ecmV.slope10 = lr.slope; S.ecmV.spanMin = span; } }
+      if (span >= 8) {
+        // falling = it kept going down from each third of the time to the next; one step down and flat after it is not
+        const m = [0, 1, 2].map(k => median(P.filter(p => Math.min(2, Math.floor((p[0] - P[0][0]) / (span * 20000))) === k).map(p => p[1])));
+        const drop = m[0] - m[2]; S.ecmV.spanMin = span; S.ecmV.fall10 = drop / (span * 2 / 3) * 10;
+        S.ecmV.falling = S.ecmV.fall10 > 0.12 && Math.min(m[0] - m[1], m[1] - m[2]) > drop / 4;
+      }
       const first = P.filter(p => p[0] - P[0][0] < 120000).map(p => p[1]), last = P.filter(p => P.at(-1)[0] - p[0] < 120000).map(p => p[1]);
       S.ecmV.firstAvg = first.reduce((a, b) => a + b, 0) / first.length; S.ecmV.lastAvg = last.reduce((a, b) => a + b, 0) / last.length;
     }
@@ -151,6 +176,24 @@ export function sessionLowVolt(r) {
 }
 
 /* ------------------------------ what the readings say ------------------------------ */
+// The times the engine was revved while standing (a tap on the throttle with its rise and return) or was pulling away:
+// [[from, to]]. Swings that keep coming back (three within 90 s of each other) are hunting, not taps, and stay in.
+// shortcut: three taps that close count as hunting, use the pedal position (PID 0x49) if that ever misleads
+function revsOver(pts, isIdle) {
+  const idle = pts.map(isIdle), v = pts.filter((_, i) => idle[i]).map(p => p[1]);
+  if (!v.length) return [];
+  const mid = median(v), runs = []; let run = null;
+  pts.forEach(([, x], i) => {
+    if (!idle[i] || x <= mid + 60) { run = null; return; }
+    if (!run) runs.push(run = { a: i, b: i, top: x });
+    run.b = i; run.top = Math.max(run.top, x);
+  });
+  const high = runs.filter(o => o.top > mid + 150), t = i => pts[i][0];
+  const edge = o => idle[o.a - 1] === false || idle[o.b + 1] === false;
+  const inside = high.filter(o => !edge(o));
+  const again = o => inside.filter(q => Math.abs(t(q.a) - t(o.a)) <= 90000).length >= 3;
+  return high.filter(o => edge(o) || (!again(o) && (t(o.b) - t(o.a) < 10000 || o.top >= 1200))).map(o => [t(o.a), t(o.b)]);
+}
 // Findings from the recorded values themselves (no fault code needed): warm-up, charging, an
 // adapter whose voltage is frozen, codes cleared a moment ago, misfire counts, gaps in the reading.
 // [{ kind: 'bad'|'warn'|'info', area: 'mech'|'elec'|'soft'|'mod', t: title, d: details }]
@@ -178,11 +221,13 @@ export function liveFindings(r, S = computeStats(r)) {
     out.push({ kind: 'warn', area: 'mech', t: `حرارة المكينة ${flat ? 'ثبتت على' : 'ما تعدّت'} ${n1(S.maxEct)}°C وما وصلت حرارة التشغيل (حوالي 90°C)`, d: `المكينة شغالة من ${mins(runFor)}${amb != null ? ` والجو ${n1(amb)}°C` : ''}${flat ? ' والحرارة ثابتة آخر 3 دقائق' : ''} — الأرجح الثرموستات (بلف الحرارة) عالق مفتوح، والكمبيوتر يسجّل له P0128 مع الوقت.${oilT != null ? ` حرارة الزيت ${n1(oilT)}°C ${Math.abs(oilT - S.maxEct) <= 10 ? 'قريبة منها، يعني حساس الحرارة غالبًا صادق' : 'بعيدة عنها — افحص حساس حرارة الماء نفسه'}.` : ''} التأكيد: الخرطوم العلوي للرديتر يسخن بدري والمكينة لسا باردة = الثرموستات مفتوح.` });
   }
   // 4. the adapter's voltage never moved
-  if (S.atrvFlat != null) out.push({ kind: 'info', area: 'elec', t: `فولت القطعة ثابت على ${n1(S.atrvFlat)} فولت طول الجلسة — القطعة ما تقيس الفولت فعليًا`, d: `كمبيوتر المكينة في نفس الوقت قرا ${S.ecmV ? `بين ${n2(S.ecmV.min)} و ${n2(S.ecmV.max)} فولت` : 'قيم تتغير'}. أرقام الشحن في هذا التقرير من كمبيوتر المكينة، وللدقة قِس بملتيميتر على أطراف البطارية.` });
+  if (S.atrvFrozen) out.push({ kind: 'info', area: 'elec', t: S.atrvFlat != null ? `فولت القطعة ثابت على ${n1(S.atrvFlat)} فولت طول الجلسة — القطعة ما تقيس الفولت فعليًا` : 'القطعة ما تقيس الفولت فعليًا — رقمها ثابت ما يتغير', d: `${S.ecmV ? `كمبيوتر المكينة في نفس الوقت قرا بين ${n2(S.ecmV.min)} و ${n2(S.ecmV.max)} فولت. ` : ''}أرقام الشحن في هذا التقرير من كمبيوتر المكينة، وللدقة قِس بملتيميتر على أطراف البطارية.` });
   // 5. charging, from the engine computer
   if (S.ecmV) {
-    const e = S.ecmV, rvc = chargeRange(r.vehicle, e.ecu).rvc, sink = e.slope10 != null && e.slope10 < -0.12 && e.lastAvg < e.firstAvg - 0.15;
-    if (sink) out.push({ kind: 'bad', area: 'elec', t: `الفولت ينزل مع الوقت والمكينة شغالة (من ${n2(e.firstAvg)} إلى ${n2(e.lastAvg)} فولت)`, d: `خلال ${mins(e.spanMin * 60)} نزل تقريبًا ${n2(-e.slope10)} فولت كل 10 دقائق — الدينمو ما يغطي الأحمال: افحص سير الدينمو وأطرافه والأرضي، ثم الدينمو نفسه.` });
+    const e = S.ecmV, cr = chargeRange(r.vehicle, e.ecu), rvc = cr.rvc, low = e.lastAvg < (rvc ? 12.3 : 13.2);
+    // regulated charging goes down on purpose inside its band: only under the band is it a fault
+    const sink = e.spanMin && e.lastAvg < e.firstAvg - 0.15 && (low || (e.falling && (!rvc || e.lastAvg < cr.ok[0])));
+    if (sink) out.push({ kind: 'bad', area: 'elec', t: `${e.falling ? 'الفولت ينزل مع الوقت' : 'الفولت نزل وما رجع'} والمكينة شغالة (من ${n2(e.firstAvg)} إلى ${n2(e.lastAvg)} فولت)`, d: `${e.falling ? `خلال ${mins(e.spanMin * 60)} نزل تقريبًا ${n2(e.fall10)} فولت كل 10 دقائق` : 'آخر الجلسة تحت المدى الطبيعي للشحن'} — الدينمو ما يغطي الأحمال: افحص سير الدينمو وأطرافه والأرضي، ثم الدينمو نفسه.` });
     else if (rvc) out.push({ kind: e.avg < 12.3 ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, d: `${e.avg < 12.3 ? 'أقل من المتوقع حتى لنظام RVC' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (وضع الشحن في RVC: البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود في نظام RVC (من 12.5 إلى 13.1 فولت على البطارية، والكمبيوتر يقرا أقل بشوي)'}${e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : ''}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — ${e.avg >= 13.4 ? 'لازم يثبت فوق 13.5 فولت وما ينزل مع الأحمال' : 'لازم يرتفع بين 13.9 و 14.5 فولت'}.` });
     else if (e.avg < 13.2) out.push({ kind: 'bad', area: 'elec', t: `الشحن ضعيف: متوسط ${n2(e.avg)} فولت والمكينة شغالة`, d: 'المتوقع من 13.5 إلى 14.8 فولت. افحص سير الدينمو وأطرافه والأرضي ثم الدينمو.' });
     else out.push({ kind: 'info', area: 'elec', t: `شحن طبيعي: بين ${n2(e.min)} و ${n2(e.max)} فولت والمكينة شغالة (متوسط ${n2(e.avg)})`, d: 'المتوقع للسيارات بدون شحن ذكي: بين 13.5 و 14.8 فولت، حسب كمبيوتر المكينة.' });
@@ -233,7 +278,9 @@ export function liveFindings(r, S = computeStats(r)) {
   // idle quality: stopped, engine warm
   const spdS = ser(0x0d), spk = ser(0x0e), mixT = sessionTrims(r), idleMix = mixT?.idle1 == null ? null : [mixT.idle1, mixT.idle2 ?? 0].sort((a, b) => Math.abs(b) - Math.abs(a))[0];
   if (rpmS && ect) {
-    const idleAt = t => (at(spdS, t) ?? 0) < 1 && (at(ect, t) ?? 0) > 75;
+    const stopped = t => (at(spdS, t) ?? 0) < 1 && (at(ect, t) ?? 0) > 75;
+    const notIdle = revsOver(rpmS.pts, ([t, x]) => x > 400 && stopped(t));
+    const idleAt = t => stopped(t) && !notIdle.some(([a, b]) => t >= a && t <= b);
     const ir = rpmS.pts.filter(([t, x]) => x > 400 && idleAt(t)).map(p => p[1]);
     if (ir.length >= 20) {
       const avg = ir.reduce((a, b) => a + b, 0) / ir.length, sd = Math.sqrt(ir.reduce((a, b) => a + (b - avg) ** 2, 0) / ir.length);
@@ -255,7 +302,7 @@ export function liveFindings(r, S = computeStats(r)) {
           if (cv < 0.25) {
             const rng = s => { const v = s ? s.pts.filter(([t]) => idleAt(t)).map(p => p[1]) : []; return v.length ? `بين ${n1(minOf(v))} و ${n1(maxOf(v))}` : null; };
             const parts = [`MAF ${rng(maf)} g/s`, ld && rng(ld) && `الحِمل ${rng(ld)}%`, mp && rng(mp) && `MAP ${rng(mp)} kPa`].filter(Boolean);
-            out.push({ kind: 'info', area: 'mech', t: `حِمل دوري على الخمول كل ${n1(minOf(iv))}–${n1(maxOf(iv))} ثانية`, d: `${parts.join('، ')}. غالبًا كمبروسر المكيف أو المروحة — راقب إذا الرجفة تصير مع هالقفزات.` });
+            out.push({ kind: 'info', area: 'mech', t: `حِمل دوري على الخمول كل ${m.toFixed(0)} ثانية تقريبًا (بين ${n1(minOf(iv))} و ${n1(maxOf(iv))})`, d: `${parts.join('، ')}. غالبًا كمبروسر المكيف أو المروحة — راقب إذا الرجفة تصير مع هالقفزات.` });
           }
         }
       }

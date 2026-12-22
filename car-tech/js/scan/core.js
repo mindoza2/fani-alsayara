@@ -12,6 +12,7 @@ import { loadBuild } from '../vehicle/builds.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
 import { groupOf, profileFor, makeRanges, bindApp } from '../makes/index.js';
+import { kindOf } from '../analysis/verdict.js';
 import { programOf, programChanges, mergeProgram, PROGRAM_LABEL } from '../vehicle/program.js';
 
 const KIND = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: 'سابق' };
@@ -26,7 +27,7 @@ export const app = {
     const out = [];
     for (const e of this.ecus.values()) {
       for (const k of ['stored', 'pending', 'perm']) (e.dtcs?.[k] || []).forEach(code => out.push({ code, kind: k, kindLabel: KIND[k], module: e.name, key: e.key }));
-      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: d.kind, kindLabel: KIND[d.kind] || d.kind, module: e.name, key: e.key, mfr: true, ftb: d.ftb, sub: d.sub, status: d.status }));
+      (e.dtcs?.mfr || []).forEach(d => out.push({ code: d.code, kind: kindOf(d), kindLabel: KIND[kindOf(d)] || d.kind, module: e.name, key: e.key, mfr: true, ftb: d.ftb, sub: d.sub, status: d.status }));
     }
     return out;
   },

@@ -8,7 +8,7 @@ import { combineReadiness, readinessStats, chargeRange } from '../protocol/obd.j
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze } from '../analysis/analyst.js';
 import { cast, startCast, stopCast, HOURS } from '../live/cast.js';
-import { goodCode } from '../common/relay.js';
+import { cleanCode } from '../common/relay.js';
 import { SIDS, STD_DIDS, nrcText } from '../protocol/uds.js';
 import { store, settings, saveSettings } from '../common/store.js';
 import { parseLufiIni } from '../protocol/lufi.js';
@@ -295,7 +295,7 @@ export function settingsView(c) {
     <div class="card"><h2>بث مباشر لكمبيوترك</h2>
       <div class="small muted">يرسل لكمبيوترك وأنت تفحص: القراءات، سجل القطعة، الأعطال، الأحكام، كلام الشاشة، وأخطاء الموقع. الرسائل مشفّرة وتمر عبر وسيط عام على الإنترنت ما يقدر يقراها. رقم الهيكل ما ينرسل. ما يستقبل أي أمر للسيارة، ويوقف لحاله بعد ${HOURS} ساعات.</div>
       ${cast.on ? '<div class="btn-row" style="margin-top:10px"><button class="btn danger" id="castStop">أوقف البث</button></div>'
-      : `<label class="f">رمز البث</label><input type="text" class="mono" dir="ltr" id="castCode" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(params().cast || '')}"><div class="btn-row" style="margin-top:10px"><button class="btn primary" id="castGo">ابدأ البث</button></div>`}</div>
+      : `<label class="f">رمز البث</label><input type="text" class="mono" dir="ltr" id="castCode" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(cleanCode(params().cast).code || params().cast || '')}"><div class="btn-row" style="margin-top:10px"><button class="btn primary" id="castGo">ابدأ البث</button></div>`}</div>
     <div class="card"><h2>الصوت</h2>
       <div class="small">التعرّف على الأوامر بالعربي: ${SR ? '<span class="badge ok">مدعوم في هذا المتصفح</span>' : '<span class="badge warn">غير مدعوم في هذا المتصفح — زر المايك مخفي</span>'}</div>
       <div class="small" style="margin-top:6px">قراءة النتائج صوتيًا: ${canSpeak() ? '<span class="badge ok">مدعومة</span>' : '<span class="badge warn">غير مدعومة</span>'}</div>
@@ -324,7 +324,7 @@ export function settingsView(c) {
       <li>البرمجة والفلاشة خارج النطاق (أدوات منفصلة مثل HP Tuners / J2534).</li></ul></div></div>`;
     const cGo = $('#castGo', c), cStop = $('#castStop', c);
     if (cStop) cStop.onclick = () => { stopCast(); draw(); };
-    if (cGo) cGo.onclick = async () => { const code = $('#castCode', c).value.trim(); if (!goodCode(code)) { toast('رمز البث غير صحيح', 'err'); return; } try { await startCast(code); history.replaceState(null, '', '#/settings'); draw(); } catch (e) { toast('ما بدأ البث: ' + e.message, 'err'); } };
+    if (cGo) cGo.onclick = async () => { const { code, why } = cleanCode($('#castCode', c).value); if (!code) { toast(why, 'err'); return; } try { await startCast(code); history.replaceState(null, '', '#/settings'); draw(); } catch (e) { toast('ما بدأ البث: ' + e.message, 'err'); } };
     $('#kKey', c).value = s.apiKey || ''; // set as a property: the key never sits in the page's HTML
     $('#kShow', c).onclick = () => { const i = $('#kKey', c); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#kSave', c).onclick = () => { saveSettings({ apiKey: $('#kKey', c).value.trim(), model: $('#kModel', c).value, aiOn: $('#kOn', c).checked }); toast('تم الحفظ', 'ok'); };
