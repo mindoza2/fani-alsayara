@@ -7,6 +7,8 @@ import { app, requireConn, snapshotScan, loadLibrary, exclusive } from '../scan/
 import { combineReadiness, readinessStats, chargeRange } from '../protocol/obd.js';
 import { describeDtc } from '../analysis/dtcdb.js';
 import { analyze } from '../analysis/analyst.js';
+import { cast, startCast, stopCast, HOURS } from '../live/cast.js';
+import { goodCode } from '../common/relay.js';
 import { SIDS, STD_DIDS, nrcText } from '../protocol/uds.js';
 import { store, settings, saveSettings } from '../common/store.js';
 import { parseLufiIni } from '../protocol/lufi.js';
@@ -290,6 +292,10 @@ export function settingsView(c) {
       <label class="f">النموذج</label><select id="kModel">${[['claude-sonnet-5-5', 'Claude Sonnet 5.5 (موصى به — متوازن)'], ['claude-opus-5-5', 'Claude Opus 5.5 (الأقوى — أعلى تكلفة)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (الأسرع — أقل تكلفة)']].map(([v, l]) => `<option value="${v}" ${s.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="chk"><input type="checkbox" id="kOn" ${s.aiOn ? 'checked' : ''}> تفعيل Claude عند توفّر الإنترنت</label>
       <div class="btn-row" style="margin-top:10px"><button class="btn primary" id="kSave">حفظ</button><button class="btn" id="kTest">اختبار المفتاح</button></div></div>
+    <div class="card"><h2>بث مباشر لكمبيوترك</h2>
+      <div class="small muted">يرسل لكمبيوترك وأنت تفحص: القراءات، سجل القطعة، الأعطال، الأحكام، كلام الشاشة، وأخطاء الموقع. الرسائل مشفّرة وتمر عبر وسيط عام على الإنترنت ما يقدر يقراها. رقم الهيكل ما ينرسل. ما يستقبل أي أمر للسيارة، ويوقف لحاله بعد ${HOURS} ساعات.</div>
+      ${cast.on ? '<div class="btn-row" style="margin-top:10px"><button class="btn danger" id="castStop">أوقف البث</button></div>'
+      : `<label class="f">رمز البث</label><input type="text" class="mono" dir="ltr" id="castCode" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(params().cast || '')}"><div class="btn-row" style="margin-top:10px"><button class="btn primary" id="castGo">ابدأ البث</button></div>`}</div>
     <div class="card"><h2>الصوت</h2>
       <div class="small">التعرّف على الأوامر بالعربي: ${SR ? '<span class="badge ok">مدعوم في هذا المتصفح</span>' : '<span class="badge warn">غير مدعوم في هذا المتصفح — زر المايك مخفي</span>'}</div>
       <div class="small" style="margin-top:6px">قراءة النتائج صوتيًا: ${canSpeak() ? '<span class="badge ok">مدعومة</span>' : '<span class="badge warn">غير مدعومة</span>'}</div>
@@ -316,6 +322,9 @@ export function settingsView(c) {
       <li>الوظائف المحمية بمفتاح أمان (seed/key) غير متاحة ويُقال ذلك بوضوح.</li>
       <li>جاهزية لـ SAE J1979-2 (OBDonUDS): يُكتشف تلقائيًا إن لم ترد السيارة على OBD التقليدي ${conf('best')}.</li>
       <li>البرمجة والفلاشة خارج النطاق (أدوات منفصلة مثل HP Tuners / J2534).</li></ul></div></div>`;
+    const cGo = $('#castGo', c), cStop = $('#castStop', c);
+    if (cStop) cStop.onclick = () => { stopCast(); draw(); };
+    if (cGo) cGo.onclick = async () => { const code = $('#castCode', c).value.trim(); if (!goodCode(code)) { toast('رمز البث غير صحيح', 'err'); return; } try { await startCast(code); history.replaceState(null, '', '#/settings'); draw(); } catch (e) { toast('ما بدأ البث: ' + e.message, 'err'); } };
     $('#kKey', c).value = s.apiKey || ''; // set as a property: the key never sits in the page's HTML
     $('#kShow', c).onclick = () => { const i = $('#kKey', c); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#kSave', c).onclick = () => { saveSettings({ apiKey: $('#kKey', c).value.trim(), model: $('#kModel', c).value, aiOn: $('#kOn', c).checked }); toast('تم الحفظ', 'ok'); };
@@ -353,7 +362,7 @@ export function settingsView(c) {
     };
     $('#lTpl', c).onclick = async () => { const r = await download('car-tech-library-template.json', JSON.stringify(LIB_TEMPLATE, null, 2), 'application/json'); if (r === 'downloaded') toast('نُزّل القالب', 'ok'); };
     $$('[data-ldel]', c).forEach(b => b.onclick = async () => { await store.del('library', b.dataset.ldel); await loadLibrary(); draw(); });
-    $('#dExp', c).onclick = async () => { const o = { v: 1, t: Date.now(), settings: { ...settings(), apiKey: '' } }; for (const s2 of ['scans', 'trips', 'ai', 'photos', 'vehicles', 'library', 'sessions']) o[s2] = await store.all(s2); const r = await download(`car-tech-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(o), 'application/json'); if (r === 'downloaded') toast('صُدّرت النسخة (بدون مفتاح API)', 'ok'); };
+    $('#dExp', c).onclick = async () => { const o = { v: 1, t: Date.now(), settings: { ...settings(), apiKey: '', cast: null } }; for (const s2 of ['scans', 'trips', 'ai', 'photos', 'vehicles', 'library', 'sessions']) o[s2] = await store.all(s2); const r = await download(`car-tech-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(o), 'application/json'); if (r === 'downloaded') toast('صُدّرت النسخة (بدون مفتاح API)', 'ok'); };
     $('#dImp', c).onchange = async e => {
       const f = e.target.files[0]; if (!f) return;
       try {

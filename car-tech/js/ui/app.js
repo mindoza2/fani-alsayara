@@ -10,6 +10,7 @@ import * as V3 from './views-tools.js';
 import * as V4 from './views-wiring.js';
 import * as V5 from './views-analyst.js';
 import { initSession, session } from '../live/session.js';
+import { initCast } from '../live/cast.js';
 import { sessionReportHtml, openReport } from '../reports/session-report.js';
 // registered before anything touches storage, so the first failure is never missed
 addEventListener('car-tech-storefail', () => toast('المتصفح ما سمح بالتخزين الدائم — الجلسات والفحوصات تنحفظ لين تسكّر الصفحة بس', 'warn'), { once: true });
@@ -54,6 +55,7 @@ export const ROUTES = [
   { id: 'reports', ic: ICON.reports, t: 'التقارير والسجل', g: 'المزيد', v: V3.reportsView },
   { id: 'settings', ic: ICON.settings, t: 'الإعدادات', g: 'المزيد', v: V3.settingsView },
 ];
+const castText = k => 'بث مباشر · ' + (!k.up ? 'جارٍ الاتصال' : k.listening ? 'كمبيوترك يستقبل' : 'ننتظر كمبيوترك');
 const BOTTOM = ['dash', 'scan', 'live', 'diag'];
 let cleanup = null, current = null, routeSeq = 0;
 
@@ -121,6 +123,8 @@ function statusBar() {
     bb.querySelector('span').textContent = `${b.label}${b.p ? ' — ' + Math.round(b.p * 100) + '%' : ''}${b.t ? ' · ' + b.t : ''}`;
   };
   bus.on('scan', busy); bus.on('progress', busy);
+  // never broadcast without a visible sign
+  bus.on('cast', k => { const b = $('#castBar'); b.classList.toggle('hidden', !k.on); b.classList.toggle('ok', k.up && k.listening); b.textContent = castText(k); });
   // automatic session recording: a chip while it records, the report as soon as it ends
   const chip2 = document.createElement('button');
   chip2.className = 'stat-chip rec-chip hidden'; chip2.id = 'recChip'; chip2.title = 'تسجيل الجلسة — يطلع التقرير لما تفصل القطعة';
@@ -184,7 +188,7 @@ function voice() {
 }
 
 async function boot() {
-  buildNav(); statusBar(); voice(); initSession();
+  buildNav(); statusBar(); voice(); initSession(); initCast();
   try { await loadLibrary(); } catch (e) { console.warn('library', e); }
   window.addEventListener('hashchange', route);
   route();

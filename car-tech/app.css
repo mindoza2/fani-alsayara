@@ -66,6 +66,8 @@ a{color:var(--cy)}
 .busy-bar i{position:absolute;inset-block-end:0;inset-inline-start:0;height:2px;width:0;background:var(--cy);transition:width .3s}
 .busy-bar span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+.cast-bar{display:block;padding:5px 14px;font-size:12px;font-weight:600;text-align:center;color:var(--am);background:#f6a62314;border-bottom:1px solid var(--line)}
+.cast-bar.ok{color:var(--gr);background:#32d49b14}
 /* ---------- status chips in topbar ---------- */
 .stat-chip,.conn-chip{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:9px;border:1px solid var(--line2);background:var(--bg2);font-size:13px;white-space:nowrap;box-shadow:var(--edge)}
 .conn-chip{cursor:pointer}
