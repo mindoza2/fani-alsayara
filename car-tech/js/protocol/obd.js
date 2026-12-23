@@ -311,7 +311,8 @@ export class Obd {
     await this.elm.functional();
     const out = new Map();
     if (this.uds) {
-      const mask = { '03': '08', '07': '04', '0A': '08' }[mode];
+      const mask = { '03': '08', '07': '04' }[mode];
+      if (!mask) return { map: out, error: null }; // UDS: الأكواد الدائمة (Mode 0A) ما لها قراءة مكافئة عبر 1902، فلا نعرض المخزّنة على إنها دائمة
       const r = await this.elm.request('1902' + mask, 6000);
       for (const m of r.msgs) {
         if (m.neg || m.bytes[0] !== 0x59) continue;

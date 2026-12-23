@@ -77,7 +77,12 @@ export async function localAnswer(q, app) {
   const parts = [];
   if (codes.length) {
     for (const c of codes) { const d = describeDtc(c); parts.push(`• ${c}: ${d.text} [${d.conf === 'sure' ? 'موثوق' : d.conf === 'best' ? 'أفضل جهد' : 'تقديري'}]`); }
-    const all = app.allDtcs(), it = analyze({ ...analysisCtx(app), dtcs: codes.flatMap(code => { const seen = all.filter(d => d.code === code); return seen.length ? seen : [{ code }]; }) }).items[0];
+    const all = app.allDtcs();
+    const asked = codes.flatMap(code => { const seen = all.filter(d => d.code === code); return seen.length ? seen : [{ code }]; });
+    // حلّل كل أكواد السيارة مع المسؤول عنه (مو وحده) عشان الربط ونفس السبب يظهرون، ثم خذ البند اللي يحوي الكود المسؤول عنه
+    const merged = [...all, ...asked.filter(a => !all.some(d => d.code === a.code))];
+    const res = analyze({ ...analysisCtx(app), dtcs: merged });
+    const it = res.items.find(x => codes.some(c => x.codes.includes(c))) || res.items[0];
     if (it) parts.push([`\n${it.title}`, it.state, it.unknown ? 'ما نعرف سبب هالكود.' : it.causes.map((c, i) => `  ${orderOf(i, it.causes.length)}: ${c.t}`).join('\n'),
       ...it.links.map(l => `مربوط به ${l.codes.join(' ')}: ${l.why}`), it.elec.rows.length ? 'الكهرب:\n' + it.elec.rows.map(r => `  - ${r.k}: ${r.t}. المفروض: ${r.want}`).join('\n') : ''].filter(Boolean).join('\n'));
   }

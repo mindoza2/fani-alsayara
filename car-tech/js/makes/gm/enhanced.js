@@ -32,7 +32,7 @@ export const GM_PIDS = [
   ...[1, 2, 3, 4, 5, 6, 7, 8].map(c => P(ECM, c <= 4 ? 0x1200 + c : 0x11f3 + c, `سجل الاحتراق الناقص — سلندر ${c}`, 'عدّة', b => u16(b), 'est', { cyl: c, d: 'مجموع الاحتراق الناقص المسجّل لهذا السلندر.' })),
   P(TCM, 0x1940, 'حرارة زيت القير', '°C', b => b[0] - 40, 'best', { rg: { ok: [-40, 105], warn: [-40, 120], when: 'running' }, d: 'حرارة زيت القير. البارد طبيعي أول التشغيل ويسخن مع المشي؛ فوق 120°C ضرر على الزيت والقير.' }),
   P(TCM, 0x199A, 'الغيار الحالي', '', b => b[0], 'best', { d: 'رقم الغيار اللي القير فيه الآن (جلسة السييرا الحقيقية: 6 على 90 كم/س، 1 وهي واقفة — الرقم الخام هو الغيار).' }),
-  P(TCM, 0x1991, 'انزلاق كلتش محوّل العزم', 'rpm', b => s16(b) / 8, 'est', { d: 'الفرق بين دوران المكينة ودخل القير. مع قفل الكلتش على السرعة يكون قريب من صفر.' }),
+  P(TCM, 0x1991, 'انزلاق كلتش محوّل العزم', 'rpm', b => s16(b) / 8, 'est', { d: 'الفرق بين دوران المكينة ودخل القير. مع قفل الكلتش على السرعة الثابتة حوالي 20 لفة (لين ~50 طبيعي)، مو صفر؛ المشكلة لو عالٍ أو يتذبذب. وهي واقفة أو على غيار واطي القراءة ما تنحكم — اقرأها وأنت ماشي بسرعة ثابتة.' }),
   P(TCM, 0x1992, 'زمن آخر تبديل غيار', 's', b => b[0] / 40, 'est', { d: 'كم استغرق آخر تبديل؛ الأطول من الطبيعي يعني انزلاق.' }),
   P(TCM, 0x199E, 'تيار صولونويد الضغط — الفعلي', 'A', b => b[0] * 0.0195, 'est'),
   P(TCM, 0x199F, 'تيار صولونويد الضغط — المطلوب', 'A', b => b[0] * 0.0195, 'est'),
@@ -85,9 +85,9 @@ export async function readGmBatch(max = 3) {
       const m = r.msgs.find(x => parseInt(x.ecu, 16) === p.res);
       if (!m && r.garbled) continue; // damaged on the way: says nothing about the car
       if (!m) { const n = (fails.get(key(p)) || 0) + 1; fails.set(key(p), n); if (n >= 2) sup.set(key(p), false); continue; }
-      if (m.neg) { sup.set(key(p), false); continue; }
+      if (m.neg) { if (m.bytes[2] === 0x78) continue; sup.set(key(p), false); continue; } // 78 = الكمبيوتر يعالج الطلب، مو «غير مدعوم» — لا تكتمه
       if (m.bytes[0] !== 0x62 || ((m.bytes[1] << 8) | m.bytes[2]) !== p.did || m.bytes.length < 4) continue;
-      sup.set(key(p), true);
+      sup.set(key(p), true); fails.delete(key(p)); // نجح: صفّر عدّاد الإخفاق عشان إخفاق قديم ما يكتمه
       const v = p.f(m.bytes.slice(3));
       if (!Number.isFinite(v)) continue;
       zeros.set(key(p), v === 0 ? (zeros.get(key(p)) || 0) + 1 : 0);

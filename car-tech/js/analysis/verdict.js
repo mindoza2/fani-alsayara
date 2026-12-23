@@ -4,7 +4,7 @@ import { knownReason } from '../vehicle/mods.js';
 
 const count = n => n === 1 ? 'عطل واحد' : n === 2 ? 'عطلين' : n <= 10 ? `${n} أعطال` : `${n} عطل`;
 // The status byte wins over the reported kind: a code kept in memory that is not failing is past, and was once saved as «stored».
-export const kindOf = d => (typeof d.status === 'number' && !(d.status & 0x07) ? 'history' : d.kind);
+export const kindOf = d => (typeof d.status === 'number' && !(d.status & 0x07) ? 'history' : d.kind === 'perm' ? 'history' : d.kind); // «دائم» وحده (بدون «مخزّن» لنفس الكود) = تأكّد سابقًا وما أعاد الكمبيوتر اختباره — مو عطل نشط الآن؛ لو العطل حاصل فعلًا يرجع «مخزّن» معه ويُحسب
 // The codes sorted once for every screen and report: new faults, past ones, and those normal on this car.
 export function faultCount(vehicle, dtcs = []) {
   const byCode = new Map(); for (const d of dtcs) byCode.set(d.code, (byCode.get(d.code) || []).concat(kindOf(d)));

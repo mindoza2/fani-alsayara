@@ -16,11 +16,11 @@ test('VIN: Silverado 2010 → 2010', () => assert.equal(decodeVin('1GCPCPEX1AZ12
 test('VIN: Elantra 2022 on CAN → 2022', () => assert.equal(decodeVin('KMHLN41E8NU268077', { can: true }).year, 2022));
 test('VIN: invalid length → valid:false', () => assert.equal(decodeVin('123').valid, false));
 
-test('charging: GM 2012 is regulated (RVC) 12.6–14.8', () => {
+test('charging: GM 2012 is regulated (RVC) 12.6–15.0', () => {
   const c = chargeRange({ group: 'GM', year: 2012 });
-  assert.equal(c.rvc, true); assert.deepEqual(c.ok, [12.6, 14.8]); assert.deepEqual(c.warn, [12.4, 15.2]);
+  assert.equal(c.rvc, true); assert.deepEqual(c.ok, [12.6, 15.0]); assert.deepEqual(c.warn, [12.4, 16.0]);
 });
-test('charging: GM ECM reading sits 0.2V lower', () => assert.deepEqual(chargeRange({ group: 'GM', year: 2012 }, '7E8').ok, [12.4, 14.8]));
+test('charging: GM ECM reading sits 0.2V lower', () => assert.deepEqual(chargeRange({ group: 'GM', year: 2012 }, '7E8').ok, [12.4, 15.0]));
 test('charging: GM 2006 is classic', () => assert.equal(chargeRange({ group: 'GM', year: 2006 }).rvc, false));
 test('charging: other makes classic 13.5–14.8', () => assert.deepEqual(chargeRange({ group: 'Toyota', year: 2015 }).ok, [13.5, 14.8]));
 

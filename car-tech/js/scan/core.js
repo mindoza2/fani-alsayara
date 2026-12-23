@@ -209,7 +209,12 @@ async function readStdDtcs(step = () => {}, base = 0) {
     const r = await app.obd.readDtcs(mode);
     for (const [ecu, codes] of r.map) { const e = app.ecus.get('std:' + ecu); if (e) { e.dtcs[kind] = codes; answered.get(ecu)?.add(mode); } }
   }
-  for (const e of std) if (!answered.get(e.ecu)?.has('03')) e.readError = 'لم يرد على طلب قراءة الأعطال المخزّنة (Mode 03) — النتيجة قد تكون ناقصة';
+  for (const e of std) {
+    const a = answered.get(e.ecu);
+    if (!a?.has('03')) { e.readError = 'لم يرد على طلب قراءة الأعطال المخزّنة (Mode 03) — النتيجة قد تكون ناقصة'; continue; }
+    const silent = modes.filter(([m]) => !a.has(m)).map(([, , l]) => l);
+    if (silent.length) e.readError = `رد على المخزّنة لكن سكت عن: ${silent.join('، ')} — هالأنواع غير مؤكدة، مو معناها ما فيه`;
+  }
 }
 
 const ACRO = { ECM: 'كمبيوتر المكينة', PCM: 'كمبيوتر المكينة والقير', TCM: 'كمبيوتر القير', HCU: 'كمبيوتر الهجين', HPCM: 'كمبيوتر الهجين', BCM: 'كمبيوتر الهيكل', ABS: 'كمبيوتر الفرامل', FICM: 'كمبيوتر البخاخات', GPCM: 'كمبيوتر شمعات التسخين', DPFC: 'كمبيوتر فلتر الجزيئات', BECM: 'كمبيوتر البطارية', FPCM: 'كمبيوتر طرمبة البنزين', TCCM: 'كمبيوتر علبة التوزيع (الدبل)', SCRC: 'كمبيوتر نظام SCR' };
@@ -361,13 +366,14 @@ export async function moduleScan(fullRange = false) {
     }
   }, { cancelable: true });
 }
-const U_ANSWERS = { U0100: /المكينة|ECM|PCM/, U0101: /القير|TCM/, U0121: /الفرامل|ABS|EBCM/, U0140: /الهيكل|BCM/, U0151: /الوسائد|SRS/, U0155: /العدادات|IPC/, U0164: /المكيف|HVAC|FATC/, U0168: /منع السرقة/ };
-const U_EXPECT = { U0100: 'كمبيوتر المكينة', U0101: 'كمبيوتر القير', U0121: 'كمبيوتر الفرامل ABS', U0140: 'كمبيوتر الهيكل BCM', U0151: 'كمبيوتر الوسائد الهوائية', U0155: 'لوحة العدادات', U0164: 'كمبيوتر المكيف', U0168: 'وحدة منع السرقة' };
+const U_ANSWERS = { U0100: /المكينة|\bECM\b|\bPCM\b/, U0101: /القير|\bTCM\b/, U0102: /الدبل|علبة التوزيع|\bTCCM\b/, U0109: /طرمبة البنزين|\bFPCM\b/, U0121: /الفرامل|\bABS\b|\bEBCM\b/, U0140: /الهيكل|\bBCM\b/, U0151: /الوسائد|\bSRS\b/, U0155: /العدادات|\bIPC\b/, U0164: /المكيف|\bHVAC\b|\bFATC\b/, U0168: /منع السرقة/ }; // \b: BCM لا يطابق EBCM، PCM لا يطابق FPCM، TCM لا يطابق TCCM
+const U_EXPECT = { U0100: 'كمبيوتر المكينة', U0101: 'كمبيوتر القير', U0102: 'كمبيوتر علبة التوزيع (الدبل)', U0109: 'كمبيوتر طرمبة البنزين', U0121: 'كمبيوتر الفرامل ABS', U0140: 'كمبيوتر الهيكل BCM', U0151: 'كمبيوتر الوسائد الهوائية', U0155: 'لوحة العدادات', U0164: 'كمبيوتر المكيف', U0168: 'وحدة منع السرقة' };
 export function finalizeStatuses() {
   for (const e of app.ecus.values()) {
     if (e.status === 'noresp' && e.ghost) continue;
     const n = (e.dtcs?.stored?.length || 0) + (e.dtcs?.pending?.length || 0) + (e.dtcs?.perm?.length || 0) + (e.dtcs?.mfr?.length || 0);
     e.status = n ? 'fault' : e.readError ? 'partial' : 'ok';
+    if (e.std && e.status === 'ok' && !e.note) e.note = 'ما فيه أعطال انبعاثية (Mode 03/07/0A)؛ أكواد الصانع الخاصة (هيكل/شبكة) تحتاج قراءة موسّعة غير مشمولة هنا'; // #9: «سليم» من 03/07/0A يعني الانبعاثات فقط
   }
   // expected but silent modules (from U-codes)
   for (const k of [...app.ecus.keys()]) if (app.ecus.get(k).ghost) app.ecus.delete(k);

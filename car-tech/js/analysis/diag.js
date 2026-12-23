@@ -17,7 +17,7 @@ export function trimAnalysis(samples) {
   r.hasBank2 = ok.some(s => s.ltft2 != null && s.ltft2 !== 0);
   if (r.idle1 != null && r.cruise1 != null) {
     const d = r.idle1 - r.cruise1;
-    r.pattern = d > 5 ? 'vacuum' : d < -5 ? 'delivery' : 'flat';
+    r.pattern = (r.idle1 > 5 && d > 5) ? 'vacuum' : (r.cruise1 > 5 && d < -5) ? 'delivery' : 'flat'; // نمط التسريب/الوقود فقط لو الخلطة فعلاً فقيرة (موجبة >5%)، لا لمجرد فرق بين خمول ودوران
   }
   return r;
 }
@@ -104,12 +104,12 @@ export function correlate(ctx) {
   const vNow = ctx.volt;
   // charging target depends on the car: GM RVC keeps it at 12.6–13.1V on purpose with a charged battery
   const cr = ctx.charge || { ok: [13.5, 14.8], rvc: false };
-  const lowRun = cr.rvc ? cr.ok[0] : 13.2;
+  const lowRun = cr.rvc ? cr.ok[0] - 0.2 : 13.2; // كمبيوتر المكينة يقرأ أقل من البطارية بحوالي 0.2 فولت، فـ12.45–12.55 طبيعي لـRVC
   if (lowV.length || (vNow && ((ctx.running && vNow < lowRun) || (!ctx.running && vNow < 12.2)))) add({
     title: 'نظام الشحن أو البطارية', codes: lowV, circuit: 'charging', score: 0.7,
     causes: [{ t: ctx.running ? 'الدينمو لا يشحن كفاية' : 'بطارية ضعيفة', p: 0.5 }, { t: 'أطراف/أرضي متأكسد أو مرتخي', p: 0.3 }, { t: 'سحب كهربائي أثناء الإطفاء', p: 0.2 }],
     evidence: lowV.map(c => `كود ${c}`).concat(vNow ? [`الفولت الآن ${vNow.toFixed(2)}V (${ctx.running ? 'المكينة شغالة' : 'المكينة طافية'})`] : []).concat(cr.rvc ? [cr.note] : []),
-    steps: [{ t: 'نفّذ «اختبار التشغيل Cranking» و«اختبار الشحن» من مسجّل المشوار', m: 'فولت البطارية', e: `طافية 12.4–12.7V، أقل فولت أثناء التدوير > 9.6V، شغالة ${cr.ok[0]}–${cr.ok[1]}V${cr.rvc ? ' (ومع الأحمال يرتفع ~13.9–14.5V)' : ''}` }, { t: 'قِس فرق الجهد بين سالب البطارية وجسم المكينة أثناء التدوير', m: 'فرق جهد الأرضي', e: 'أقل من 0.3V' }],
+    steps: [{ t: 'نفّذ «اختبار التشغيل Cranking» و«اختبار الشحن» من مسجّل المشوار', m: 'فولت البطارية', e: `طافية 12.4–12.7V، أقل فولت أثناء التدوير > 9.6V، شغالة ${cr.ok[0]}–${cr.ok[1]}V${cr.rvc ? ' (ومع الأحمال يرتفع ~13.9–14.5V)' : ''}` }, { t: 'قِس فرق الجهد بين سالب البطارية وجسم المكينة أثناء التدوير', m: 'فرق جهد الأرضي', e: 'أقل من 0.2V' }],
   });
   const ref5 = has(codes, /^P0641|^P0651|^P0697|^P06A6/);
   // sensors fed by a 5V reference (thermistors like ECT/IAT are not: their "low" is a short to ground)
@@ -311,7 +311,9 @@ export function chainCheck(id, live, volt, charge = { ok: [13.5, 14.8], rvc: fal
   if (id === 'maf' && v(0x10) != null) r.push(v(0x10) < 0.5 && live?.running ? { wire: 1, st: 'bad', t: 'لا إشارة تدفق والمكينة شغالة' } : { wire: 1, st: 'ok', t: `يقرأ ${v(0x10).toFixed(1)} g/s` });
   if (id === 'o2' && v(0x14) != null) r.push(Math.abs(v(0x14) - 0.45) < 0.03 ? { wire: 2, st: 'warn', t: 'الفولت ثابت قرب 0.45V: الحساس غير نشط (بارد أو سخّان معطّل)' } : { wire: 2, st: 'ok', t: `يقرأ ${v(0x14).toFixed(2)}V` });
   if (id === 'charging' && (volt || v(0x42))) {
-    if (volt) r.push({ wire: 0, st: live?.running ? (volt >= charge.ok[0] && volt <= charge.ok[1] ? 'ok' : 'bad') : volt >= 12.4 ? 'ok' : 'warn', t: `فولت القطعة (البطارية) ${volt.toFixed(2)}V${live?.running && charge.rvc && volt < 13.4 ? ' — طبيعي لنظام RVC والبطارية مشحونة؛ تحقق تحت حِمل' : ''}` });
+    if (volt) { const lo = charge.ok[0] - 0.2, wlo = (charge.warn?.[0] ?? charge.ok[0]) - 0.2, whi = charge.warn?.[1] ?? charge.ok[1]; // ECM يقرأ ~0.2 فولت أقل
+      const st = !live?.running ? (volt >= 12.2 ? 'ok' : 'warn') : (volt >= lo && volt <= charge.ok[1] ? 'ok' : volt >= wlo && volt <= whi ? 'warn' : 'bad');
+      r.push({ wire: 0, st, t: `فولت القطعة (البطارية) ${volt.toFixed(2)}V${live?.running && charge.rvc && volt < 13.4 ? ' — طبيعي لنظام RVC والبطارية مشحونة؛ تحقق تحت حِمل' : st === 'warn' && volt > charge.ok[1] ? ' — مرتفع (المصنع يسمح حتى 15.5؛ فوق 16 شحن زائد)' : ''}` }); }
     if (volt && v(0x42)) { const d = Math.abs(volt - v(0x42)); r.push({ wire: 2, st: d > 0.5 ? 'warn' : 'ok', t: `فرق بين فولت البطارية وفولت الكمبيوتر ${d.toFixed(2)}V${d > 0.5 ? ' — هبوط جهد في التغذية/الأرضي' : ''}` }); }
   }
   if (id === 'lean' && v(0x07) != null) r.push({ wire: 4, st: Math.abs(v(0x07)) > 15 ? 'bad' : Math.abs(v(0x07)) > 8 ? 'warn' : 'ok', t: `تعديل طويل بنك1 ${v(0x07).toFixed(1)}%` });

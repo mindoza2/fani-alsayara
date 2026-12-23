@@ -175,6 +175,7 @@ const TESTS = {
       if (s.idle != null) { const g = s.idle >= lowIdle && s.idle <= 14.9; ok &&= g; out.push(`على الخمول ${s.idle.toFixed(2)}V — ${g ? rvcOk(s.idle) || 'الدينمو يشحن' : 'خارج المعتاد'}`); }
       if (s.rpm2000 != null) { const g = s.rpm2000 >= low2k && s.rpm2000 <= 14.9; ok &&= g; out.push(`على 2000 دورة ${s.rpm2000.toFixed(2)}V — ${g ? rvcOk(s.rpm2000) || 'طبيعي' : s.rpm2000 > 14.9 ? 'شحن زائد (منظّم)' : 'شحن ضعيف'}`); }
       if (s.load != null) { const g = s.load >= 13.2; ok &&= g; out.push(`مع الأحمال ${s.load.toFixed(2)}V — ${g ? 'الدينمو يتحمل الأحمال' : 'ينهار تحت الحِمل (دينمو/سير/أطراف)'}`); }
+      if (cr.rvc && s.idle != null && s.load != null && s.idle >= 13.4 && s.load - s.idle < 0.3) { ok = false; out.push('تنبيه: الفولت كان مرتفعًا على الخمول وما ارتفع واضح مع الحِمل — قد يكون الدينمو ثابتًا على خرج واحد (سلك التحكم L مقطوع) بدل تنظيم RVC، مو شحن سليم.'); }
       if (cr.rvc) out.push(`${cr.note} — الحكم الأهم خطوة الأحمال: لازم يرتفع الفولت فيها`);
       return { ok, lines: out };
     },

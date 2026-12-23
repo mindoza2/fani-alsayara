@@ -39,7 +39,7 @@ export function gmElectric({ codes, sheetId, sheet, cyl = null, o2 = null, mods 
   const own = OWN.find(([re]) => re.test(codes[0] || ''))?.[1];
   const wires = [], refs = [];
   const eat = o => { fuses.push(...(o.fuses || [])); relays.push(...(o.relays || [])); gnds.push(...(o.grounds || [])); wires.push(...(o.wires || [])); if (o.ref) refs.push('خط 5 فولت من الكمبيوتر'); };
-  const module = id => { const m = MODULES.find(x => x.id === id); if (!m) return; eat({ fuses: m.fuses.filter(f => f !== '59'), grounds: m.grounds.length ? m.grounds : (m.gtext || '').match(/G\d{3}/g) || [] }); for (const p of m.pins) if (/إيقاظ|تفعيل/.test(p[1])) wires.push([`${m.id}: ${p[1].split(' (')[0]} · ${p[2]} ${p[3]}${p[0] === '—' ? '' : ` · ${p[0]}`}`, 'فولت البطارية والسويتش ON']); };
+  const module = id => { const m = MODULES.find(x => x.id === id); if (!m) return; eat({ fuses: m.fuses, grounds: m.grounds.length ? m.grounds : (m.gtext || '').match(/G\d{3}/g) || [] }); for (const p of m.pins) if (/إيقاظ|تفعيل/.test(p[1])) wires.push([`${m.id}: ${p[1].split(' (')[0]} · ${p[2]} ${p[3]}${p[0] === '—' ? '' : ` · ${p[0]}`}`, 'فولت البطارية والسويتش ON']); };
   if (own) { eat(own); if (own.mod) module(own.mod); }
   else {
     for (const id of BEHIND[sheetId] || (sheetId ? [sheetId] : [])) {

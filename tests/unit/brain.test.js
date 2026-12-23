@@ -156,7 +156,7 @@ test('each fault carries its own fuse, relay, wire and ground, not the neighbour
   assert.match(flat(elec('P0171')), /ENG رقم 4.*FSCM رقم 21/);
 });
 test('the brake computer: both fuses, both grounds, and who shares them', () => {
-  const e = elec('U0121'); assert.match(flat(e), /رقم 61.*رقم 9 .*G201.*G300/); assert.ok(e.shares.some(s => /G300.*طرمبة البنزين/.test(s)));
+  const e = elec('U0121'); assert.match(flat(e), /رقم 61.*رقم 9 .*G300/); assert.ok(e.shares.some(s => /G300.*طرمبة البنزين/.test(s)));
 });
 test('every factory code with an electrical suspect says what each point must read', () => {
   const bad = [];

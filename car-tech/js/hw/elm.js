@@ -104,7 +104,7 @@ export class Elm {
     caps.voltage = /\d/.test(await this.at('RV'));
     this.info.caps = caps;
     const v = parseFloat((this.info.version.match(/v?(\d+\.\d+)/i) || [])[1] || '0');
-    this.info.clone = v >= 2 && !caps.progParams && !this.info.stn;
+    this.info.clone = v > 1.4 && !caps.progParams && !this.info.stn;
     progress('البحث عن بروتوكول السيارة تلقائيًا…');
     await this.at('SP0');
     let r = await this.send('0100', 12000);
@@ -201,6 +201,7 @@ export class Elm {
   async request(hex, timeout = 4000) {
     const cmd = hex.replace(/\s+/g, '').toUpperCase();
     let r = this.parse(await this.send(cmd, timeout), cmd);
+    if (r.lvReset) { await this.restoreState(); return r; } // القطعة سوّت ريست وضاعت إعداداتها: أعِد تهيئتها، والطلب يُعاد لاحقًا بالعنونة الصحيحة
     if (r.garbled && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) r = this.parse(await this.send(cmd, timeout), cmd);
     // a slow computer's later frames come after the adapter stopped listening: ask once more with its longest wait
     if (r.cut && this.isCan && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) {
@@ -218,7 +219,7 @@ export class Elm {
       if (/^SEARCHING|^BUS INIT|^OK$|^ELM/i.test(line)) continue;
       if (/TIMEOUT|WRITEFAIL/.test(line)) { out.error = 'لا رد من القطعة (انتهت المهلة)'; continue; }
       const er = ERRORS.find(e => line.toUpperCase().startsWith(e));
-      if (er) { out.error = er; continue; }
+      if (er) { out.error = er; if (er === 'LV RESET') out.lvReset = true; continue; } // هبوط فولت رجّع القطعة لمصنعها: لازم إعادة تهيئة كاملة
       if (!/^[0-9A-F ]+$/i.test(line)) continue;
       let hdr = '?', data;
       if (this.headers && this.isCan) {
