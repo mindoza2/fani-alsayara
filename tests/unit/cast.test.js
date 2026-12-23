@@ -70,5 +70,5 @@ test('a dead relay is swapped for the other one, and stop really stops', async (
 test('the broadcast can only talk, never drive the adapter', () => {
   const src = readFileSync(new URL('../../car-tech/js/live/cast.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /elm\??\.(send|request|at|physical)|\.obd\b|fullScan|clearDtc|connect\(|eval|Function\(/);
-  assert.match(readFileSync(new URL('../../car-tech/js/ui/views-tools.js', import.meta.url), 'utf8'), /apiKey: '', cast: null/, 'the code stays out of backups');
+  assert.match(readFileSync(new URL('../../car-tech/js/ui/backup.js', import.meta.url), 'utf8'), /apiKey: '', cast: null/, 'the code stays out of backups');
 });

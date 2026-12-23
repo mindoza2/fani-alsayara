@@ -1,6 +1,7 @@
 // Standalone HTML reports (open anywhere, no internet needed).
 import { esc, fmtDate, fmtTime, safeImg, noFaultText } from '../common/util.js';
-import { describeDtc } from '../analysis/dtcdb.js';
+import { describeDtc, withDtcMake } from '../analysis/dtcdb.js';
+import { profileFor } from '../makes/index.js';
 import { orderOf, AREA } from '../analysis/analyst.js';
 import { faultCount, kindOf } from '../analysis/verdict.js';
 import { knownReason } from '../vehicle/mods.js';
@@ -43,7 +44,37 @@ const head = (title, demo) => `<!doctype html><html lang="ar" dir="rtl"><head><m
 <h1>${esc(title)}</h1><div class="dim">أُنشئ بواسطة «فني السيارة» — ${fmtDate(Date.now())}</div>${demo ? '<div class="demo">⚠ هذا التقرير من الوضع التجريبي ببيانات نموذجية وليس من سيارة حقيقية.</div>' : ''}`;
 const vehicle = v => `<div class="card"><b>${esc([v?.make, v?.model, v?.year].filter(Boolean).join(' ') || 'سيارة غير محددة')}</b>${v?.vin ? ` — VIN <span class="mono">${esc(v.vin)}</span>` : ''}${v?.engine ? ` — ${esc(v.engine)}` : ''}</div>`;
 
-export function scanReportHtml(s, diag = []) {
+export const scanReportHtml = (s, diag = []) => withDtcMake(profileFor(s.vehicle || {}).codes, () => buildScanReport(s, diag));
+// The codes cell of the saved-scans list.
+export function historyCodes(s) {
+  const [c, t] = codesLine(s.vehicle, s.dtcs, s.ecus), codes = [...new Set((s.dtcs || []).map(d => d.code))];
+  return `<span class="badge ${c === 'bad' ? 'err' : c}">${esc(t)}</span>${codes.length ? ` <span class="small mono">${esc(codes.slice(0, 6).join(' '))}</span>` : ''}`;
+}
+// Two saved scans side by side (a: the older). A code is new or gone only when its computer was read in both.
+export function compareScans(a, b) {
+  const codes = s => [...new Set((s.dtcs || []).map(d => d.code))], A = codes(a), B = codes(b);
+  const read = (s, key) => { const e = (s.ecus || []).find(x => x.key === key); return !!e && !e.readError && !['partial', 'noresp', 'unreach'].includes(e.status); };
+  // code of scan s: was every computer that gave it also read in the other scan?
+  const checked = (code, s, other) => { const from = (s.ecus || []).filter(e => ecuCodes(e).some(d => d.code === code)); return from.length > 0 && from.every(e => read(other, e.key)); };
+  const split = (list, s, other) => [list.filter(c => checked(c, s, other)), list.filter(c => !checked(c, s, other))];
+  const [nw, nwUnread] = split(B.filter(x => !A.includes(x)), b, a), [gone, goneUnread] = split(A.filter(x => !B.includes(x)), a, b);
+  const va = a.vehicle || {}, vb = b.vehicle || {}, differ = k => va[k] && vb[k] && va[k] !== vb[k];
+  return { nw, nwUnread, gone, goneUnread, same: B.filter(x => A.includes(x)), other: !!(va.vin && vb.vin ? va.vin !== vb.vin : differ('make') || differ('year')) };
+}
+export function compareHtml(a, b) {
+  const x = compareScans(a, b), list = (l, cls) => l.length ? l.map(c => `<span class="badge ${cls} mono">${esc(c)}</span>`).join(' ') : '—';
+  // all emission computers together, same rule as everywhere else in the app
+  const rdy = s => { const st = readinessStats(combineReadiness((s.readiness || []).map(r => [r.ecu, r]))); return st ? `${st.ready}/${st.total}` : '—'; };
+  const volt = s => typeof s.voltage === 'number' ? s.voltage.toFixed(2) : '—';
+  return `<div class="small" style="margin-top:10px">${fmtDate(a.t)} ← ${fmtDate(b.t)}</div>${x.other ? '<div class="warn" style="margin-top:8px">الفحصين من سيارتين مختلفتين: الفرق بينهم ما يعني إن شي تصلّح أو خرب.</div>' : ''}<dl class="kv" style="margin-top:8px">
+        <dt>أعطال جديدة</dt><dd>${list(x.nw, 'err')}</dd>
+        ${x.nwUnread.length ? `<dt>ظهرت، وكمبيوترها ما انقرا بالفحص الأول</dt><dd>${list(x.nwUnread, 'warn')}</dd>` : ''}
+        <dt>أعطال اختفت</dt><dd>${list(x.gone, 'ok')}</dd>
+        ${x.goneUnread.length ? `<dt>ما ندري عنها: كمبيوترها ما انقرا بالفحص الثاني</dt><dd>${list(x.goneUnread, 'warn')}</dd>` : ''}
+        <dt>مستمرة</dt><dd>${list(x.same, 'warn')}</dd>
+        <dt>الجاهزية</dt><dd>${rdy(a)} ← ${rdy(b)}</dd><dt>فولت البطارية</dt><dd class="num">${volt(a)} ← ${volt(b)}</dd></dl>`;
+}
+function buildScanReport(s, diag) {
   const K = { stored: 'مخزّن', pending: 'معلّق', perm: 'دائم', history: PAST }, [sumC, sumT] = codesLine(s.vehicle, s.dtcs, s.ecus);
   let h = head('تقرير فحص السيارة', s.demo) + vehicle(s.vehicle);
   h += `<div class="card">تاريخ الفحص: ${fmtDate(s.t)} · البروتوكول: ${esc(s.protocol || '—')} · فولت البطارية: ${s.voltage ? s.voltage.toFixed(2) + 'V' : '—'}</div>`;

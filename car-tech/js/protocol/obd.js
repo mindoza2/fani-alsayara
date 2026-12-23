@@ -69,10 +69,10 @@ export const PIDS = {
   0x52: ['نسبة الإيثانول', '%', 1, b => pct(b[0]), 0, 100, 0],
   0x53: ['ضغط EVAP المطلق', 'kPa', 2, b => u16(b[0], b[1]) / 200, 0, 330, 1],
   0x54: ['ضغط بخار EVAP', 'Pa', 2, b => S16(b[0], b[1]), -32768, 32767, 0],
-  0x55: ['تعديل O2 الثانوي قصير بنك1', '%', 1, b => trim(b[0]), -30, 30, 1],
-  0x56: ['تعديل O2 الثانوي طويل بنك1', '%', 1, b => trim(b[0]), -30, 30, 1],
-  0x57: ['تعديل O2 الثانوي قصير بنك2', '%', 1, b => trim(b[0]), -30, 30, 1],
-  0x58: ['تعديل O2 الثانوي طويل بنك2', '%', 1, b => trim(b[0]), -30, 30, 1],
+  0x55: ['تعديل O2 الثانوي قصير بنك1', '%', 2, b => trim(b[0]), -30, 30, 1],
+  0x56: ['تعديل O2 الثانوي طويل بنك1', '%', 2, b => trim(b[0]), -30, 30, 1],
+  0x57: ['تعديل O2 الثانوي قصير بنك2', '%', 2, b => trim(b[0]), -30, 30, 1],
+  0x58: ['تعديل O2 الثانوي طويل بنك2', '%', 2, b => trim(b[0]), -30, 30, 1],
   0x59: ['ضغط سكة الوقود المطلق', 'kPa', 2, b => u16(b[0], b[1]) * 10, 0, 200000, 0],
   0x5a: ['دعسة البنزين النسبية', '%', 1, b => pct(b[0]), 0, 100, 0],
   0x5b: ['شحن البطارية الهجينة', '%', 1, b => pct(b[0]), 0, 100, 0],
@@ -131,17 +131,19 @@ export function chargeRange(v = {}, module = null) {
   const c = profileFor(v).charging(+v?.year || 0);
   const d = !module ? 0 : module === '7E8' ? 0.2 : 0.4;
   const lo = (a, b) => [Math.round((a - d) * 10) / 10, b];
-  return { ok: lo(...c.ok), warn: lo(...c.warn), rvc: c.strategy === 'regulated', note: c.note };
+  return { ok: lo(...c.ok), warn: lo(...c.warn), rvc: c.strategy === 'regulated', note: c.note, fallback: c.fallback };
 }
+// Charging with the engine running, by this car's own limits: 'high' (a fault), 'above' (over the usual), 'low' or 'ok'.
+export const chargeState = (cr, avg, max) => max > cr.warn[1] ? 'high' : avg > cr.ok[1] ? 'above' : avg < (cr.rvc ? 12.3 : 13.2) ? 'low' : 'ok';
 // A self-test row: 'noanswer' (listed, but its answer never arrived), 'notrun' (cleared, not run yet), 'const' (a calibration value, not a test),
-// 'pass' or 'fail'. Rows saved before 'notRun' existed are judged from their numbers.
+// 'pass', 'fail' or 'unit'. Rows saved before 'notRun' existed are judged from their numbers.
 export function m6State(r) {
   if (r.noAnswer) return 'noanswer';
   if (r.notRun ?? (r.value === 0 && r.min === 0 && r.max === 0)) return 'notrun';
   if (r.mid >= 0x01 && r.mid <= 0x10 && r.tid >= 0x01 && r.tid <= 0x04 && r.min === r.max && r.value === r.min) return 'const';
-  return r.pass ? 'pass' : 'fail';
+  return r.pass ? 'pass' : r.known === false ? 'unit' : 'fail'; // out of its limits in a unit this app cannot read: not enough to call it failed
 }
-export const M6_LABEL = { noanswer: ['warn', 'ما انقرأ'], notrun: ['dim', 'ما اشتغل بعد'], const: ['dim', 'قيمة معايرة ثابتة'], pass: ['ok', 'ناجح'], fail: ['bad', 'راسب'] };
+export const M6_LABEL = { noanswer: ['warn', 'ما انقرأ'], notrun: ['dim', 'ما اشتغل بعد'], const: ['dim', 'قيمة معايرة ثابتة'], pass: ['ok', 'ناجح'], fail: ['bad', 'راسب'], unit: ['warn', 'خارج حدّه، ووحدته غير معروفة: تأكد'] };
 
 /* ------------------------------ DTCs ------------------------------ */
 export function dtcFromBytes(a, b) {
@@ -225,7 +227,7 @@ function tidName(mid, tid) {
 }
 function uasVal(uas, a, b) {
   const u = UAS[uas];
-  if (!u) return { v: u16(a, b), unit: '(وحدة غير معروفة)', known: false };
+  if (!u) return { v: uas >= 0x80 ? S16(a, b) : u16(a, b), unit: '(وحدة غير معروفة)', known: false };
   const raw = u[3] ? S16(a, b) : u16(a, b);
   return { v: raw * u[0] + (u[2] || 0), unit: u[1], known: true };
 }
@@ -236,6 +238,16 @@ function uasVal(uas, a, b) {
 export async function requestAgain(elm, hex, timeout, from) {
   const r = await elm.request(hex, timeout);
   return /TIMEOUT|WRITEFAIL/.test(r.raw) && !r.msgs.some(m => from == null || parseInt(m.ecu, 16) === from) ? elm.request(hex, timeout) : r;
+}
+
+// The next page of a «what do you support» list. A computer that announced the page must send it: asked once more when it
+// did not, and still missing is written in sup.lost (the list is short, not the car).
+async function supportPage(elm, cmd, base, sup, timeout) {
+  const due = [...sup].filter(([, s]) => s.has(base)).map(([e]) => e), missing = r => due.some(e => !r.msgs.some(m => m.ecu === e));
+  const r = await requestAgain(elm, cmd, timeout);
+  if (missing(r)) r.msgs.push(...(await elm.request(cmd, timeout)).msgs);
+  if (missing(r)) sup.lost = base;
+  return r;
 }
 
 export class Obd {
@@ -250,7 +262,7 @@ export class Obd {
     let more = true; const asked = new Set();
     while (more && base <= 0xe0) {
       more = false; asked.add(base);
-      const r = await this.elm.request('01' + hex2(base), 6000);
+      const r = await supportPage(this.elm, '01' + hex2(base), base, sup, 6000);
       for (const m of r.msgs) {
         if (m.neg || m.bytes[0] !== 0x41 || m.bytes[1] !== base) continue;
         const set = sup.get(m.ecu) || new Set(); sup.set(m.ecu, set);
@@ -387,7 +399,7 @@ export class Obd {
     await this.elm.functional();
     const out = new Map();
     for (let base = 0; base <= 0xe0; base += 0x20) {
-      const r = await requestAgain(this.elm, modeHex + hex2(base) + extraZero, 4000);
+      const r = await supportPage(this.elm, modeHex + hex2(base) + extraZero, base, out, 4000);
       let more = false;
       if (!r.msgs.length && /TIMEOUT|WRITEFAIL/.test(r.raw)) out.lost = base; // the list stops here, but the car did not say so
       for (const m of r.msgs) {

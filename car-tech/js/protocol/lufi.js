@@ -24,6 +24,11 @@ export function parseLufiIni(b, file = '') {
   return { ok: true, pid: { req, res, did: (b[14] << 8) | b[15], n: tag ? `${name} (${tag})` : name, u: UNITS[b[37]] || '', a, d, off: b[27], dec: b[39] & 3, len, signed: !!(b[3] & 0x80) } };
 }
 
+// The same limits for a reading that comes from a backup file: exactly these fields, a $22 read to a diagnostic address.
+const FIELDS = 'req res did n u a d off dec len signed'.split(' '), int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+export const goodLufi = p => !!p && typeof p === 'object' && Object.keys(p).every(k => FIELDS.includes(k)) && int(p.req, 0x100, 0x7f7) && p.req !== 0x7df && p.res === replyOf(p.req) && int(p.did, 0, 0xffff)
+  && typeof p.n === 'string' && p.n.length < 80 && Object.values({ ...UNITS, 0: '' }).includes(p.u) && int(p.a, 1, 0xffffff) && int(p.d, 1, 0xffffff) && int(p.off, 0, 255) && int(p.dec, 0, 3) && int(p.len, 1, 2) && typeof p.signed === 'boolean';
+
 export function lufiValue(p, bytes) {
   if (bytes.length < p.len) return NaN;
   let x = p.len === 2 ? (bytes[0] << 8) | bytes[1] : bytes[0];

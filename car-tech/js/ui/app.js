@@ -3,6 +3,7 @@ import { $, $$, esc, bus, toast, h, modal, shareFile } from '../common/util.js';
 import { app, loadLibrary, fullScan, connectDemo, requireConn } from '../scan/core.js';
 import { settings, store } from '../common/store.js';
 import { go, speak } from './nav.js';
+import { commandOf } from './voice.js';
 import { chargeRange } from '../protocol/obd.js';
 import * as V1 from './views-core.js';
 import * as V2 from './views-live.js';
@@ -140,7 +141,8 @@ function statusBar() {
     if (state !== 'done') return;
     const r = await store.get('sessions', id).catch(() => null);
     if (!r) return;
-    const html = sessionReportHtml(r);
+    let html;
+    try { html = sessionReportHtml(r); } catch (e) { toast('الجلسة محفوظة، بس تقريرها ما انفتح: ' + e.message, 'err'); return; }
     const name = `car-session-${new Date(r.t).toISOString().slice(0, 16).replace(/[:T]/g, '-')}.html`;
     const nCodes = Object.keys(r.codes || {}).length, nVals = (r.stats?.series || []).length;
     const pick = await modal(recovered ? 'تقرير الجلسة السابقة جاهز' : 'تقرير الجلسة جاهز',
@@ -152,20 +154,23 @@ function statusBar() {
 }
 
 /* ---------------- voice control (Arabic) ---------------- */
-const COMMANDS = [
-  { re: /(فحص شامل|افحص|ابدا الفحص|ابدأ الفحص)/, run: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(`انتهى الفحص. ${V1.scanSummary(app.vehicle, r.ecus, r.dtcs).say}`); } },
-  { re: /(اقرا|اقرأ|اعطال|أعطال|اكواد|أكواد)/, run: () => { go('codes'); const d = app.allDtcs(), s = V1.scanSummary(app.vehicle, [...app.ecus.values()], d); speak(!d.length && !app.lastScan ? 'لم يتم الفحص بعد' : s.now.length ? `الأعطال: ${s.now.map(x => x.split('').join(' ')).join('، ')}. ${s.say}` : s.say); } },
-  { re: /(بيانات حي|الحيه|الحية|عدادات|عدّادات)/, run: () => go('live') },
-  { re: /(جاهزي)/, run: () => { go('ready'); const s = app.readinessSummary(); speak(s || 'لم تقرأ الجاهزية بعد'); } },
-  { re: /(فولت|بطاري)/, run: () => speak(app.conn.voltage ? `فولت البطارية ${app.conn.voltage.toFixed(1)}` : 'الفولت غير متاح، القطعة غير متصلة') },
-  { re: /(خريط|شبكه|شبكة)/, run: () => go('map') },
-  { re: /(تشخيص|السبب)/, run: () => go('diag') },
-  { re: /(تجريبي|عرض)/, run: async () => { await connectDemo(); go('dash'); speak('شغّلت الوضع التجريبي'); } },
-  { re: /(اتصل|وصل)/, run: () => go('connect') },
-  { re: /(اسال|اسأل|الفني)/, run: () => go('ai') },
-  { re: /(امسح|مسح)/, run: () => { go('scan'); speak('للمسح اضغط زر المسح وأكّد بيدك، لأسباب السلامة لا أمسح بالأمر الصوتي فقط'); } },
-  { re: /(تقرير|سجل)/, run: () => go('reports') },
-];
+const COMMANDS = { // what each spoken command does; the words are in voice.js
+  scan: async () => { go('scan'); if (!requireConn()) return; speak('بدأت الفحص الشامل'); const r = await fullScan({}); speak(`انتهى الفحص. ${V1.scanSummary(app.vehicle, r.ecus, r.dtcs).say}`); },
+  codes: () => { go('codes'); const d = app.allDtcs(), s = V1.scanSummary(app.vehicle, [...app.ecus.values()], d); speak(!d.length && !app.lastScan ? 'لم يتم الفحص بعد' : s.now.length ? `الأعطال: ${s.now.map(x => x.split('').join(' ')).join('، ')}. ${s.say}` : s.say); },
+  live: () => go('live'),
+  ready: () => { go('ready'); const s = app.readinessSummary(); speak(s || 'لم تقرأ الجاهزية بعد'); },
+  volt: () => speak(app.conn.voltage ? `فولت البطارية ${app.conn.voltage.toFixed(1)}` : 'الفولت غير متاح، القطعة غير متصلة'),
+  map: () => go('map'),
+  diag: () => go('diag'),
+  demo: async () => {
+    if (app.conn.ready && !app.demo) { speak('أنت متصل بسيارتك الحين، والوضع التجريبي يفصلها. شغّله بيدك من صفحة الاتصال'); go('connect'); return; }
+    await connectDemo(); go('dash'); speak('شغّلت الوضع التجريبي');
+  },
+  connect: () => go('connect'),
+  ai: () => go('ai'),
+  clear: () => { go('scan'); speak('للمسح اضغط زر المسح وأكّد بيدك، لأسباب السلامة لا أمسح بالأمر الصوتي فقط'); },
+  report: () => go('reports'),
+};
 function voice() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return; // no button when unsupported (honesty)
@@ -178,8 +183,8 @@ function voice() {
     rec.onresult = e => {
       const alts = [...e.results[0]].map(a => a.transcript.trim());
       const said = alts[0];
-      const cmd = COMMANDS.find(c => alts.some(a => c.re.test(a)));
-      if (cmd) { toast('🎙 ' + said, 'ok'); cmd.run().catch?.(err => toast(err.message, 'err')); }
+      const cmd = COMMANDS[commandOf(alts)];
+      if (cmd) { toast('🎙 ' + said, 'ok'); cmd()?.catch?.(err => toast(err.message, 'err')); }
       else { toast(`🎙 «${said}» — لم أفهم الأمر. جرّب: افحص، الأعطال، البيانات الحية، الجاهزية، الفولت`, 'warn'); speak('لم أفهم الأمر'); }
     };
     rec.onerror = e => toast('التعرّف الصوتي: ' + (e.error === 'not-allowed' ? 'لم يُسمح باستخدام المايك' : e.error), 'warn');

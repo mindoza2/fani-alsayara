@@ -77,9 +77,9 @@ export function diagView(c) {
       const live = connected();
       body = live ? `<div class="run-live">${pids.map(q => `<div><span class="dim small">${esc(q === '__volt' ? 'فولت البطارية' : PIDS[q]?.[0] || q)}</span><div class="num big" dir="ltr" data-lv="${q}">—</div></div>`).join('')}</div>
           ${node.watch ? '<div class="small dim" dir="ltr" data-ext></div>' : ''}<button class="btn sm primary" data-judge>احكم على القراءة الآن</button>`
-        : `<div class="small dim">غير متصل بالسيارة: اكتب القراءة يدويًا.</div><div class="row" style="gap:6px;margin-top:6px">${pids.map((q, k) => `<input type="number" step="any" data-man="${k}" placeholder="${esc(q === '__volt' ? 'الفولت' : PIDS[q]?.[0] || 'القيمة')}" style="max-width:150px">`).join('')}<button class="btn sm primary" data-judge>تم</button></div>`;
+        : `<div class="small dim">غير متصل بالسيارة: اكتب القراءة يدويًا.</div><div class="row" style="gap:6px;margin-top:6px">${pids.map((q, k) => `<input type="number" step="any" data-man="${k}" aria-label="${esc(q === '__volt' ? 'الفولت' : PIDS[q]?.[0] || 'القيمة')}" placeholder="${esc(q === '__volt' ? 'الفولت' : PIDS[q]?.[0] || 'القيمة')}" style="max-width:150px">`).join('')}<button class="btn sm primary" data-judge>تم</button></div>`;
     } else if (node.k === 'measure') {
-      body = `<div class="row" style="gap:6px;margin-top:6px"><input type="number" step="any" data-man="0" placeholder="القراءة" style="max-width:150px"><span class="dim">${esc(node.unit || '')}</span><button class="btn sm primary" data-judge>تم</button></div>`;
+      body = `<div class="row" style="gap:6px;margin-top:6px"><input type="number" step="any" data-man="0" aria-label="القراءة" placeholder="القراءة" style="max-width:150px"><span class="dim">${esc(node.unit || '')}</span><button class="btn sm primary" data-judge>تم</button></div>`;
     } else if (node.k === 'ask') {
       body = `<div class="btn-row" style="margin-top:6px">${node.opts.map(([l, go], k) => `<button class="btn sm" data-opt="${k}">${esc(l)}</button>`).join('')}</div>`;
     } else if (node.k === 'auto') {

@@ -15,11 +15,25 @@ export function trimAnalysis(samples) {
   const avg = (arr, b) => arr.length ? arr.reduce((a, s) => a + tot(s, b), 0) / arr.length : null;
   const r = { n: ok.length, idle1: avg(idle, 1), idle2: avg(idle, 2), cruise1: avg(cruise, 1), cruise2: avg(cruise, 2), all1: avg(ok, 1), all2: avg(ok, 2) };
   r.hasBank2 = ok.some(s => s.ltft2 != null && s.ltft2 !== 0);
-  if (r.idle1 != null && r.cruise1 != null) {
-    const d = r.idle1 - r.cruise1;
-    r.pattern = (r.idle1 > 5 && d > 5) ? 'vacuum' : (r.cruise1 > 5 && d < -5) ? 'delivery' : 'flat'; // نمط التسريب/الوقود فقط لو الخلطة فعلاً فقيرة (موجبة >5%)، لا لمجرد فرق بين خمول ودوران
-  }
+  if (r.idle1 != null && r.cruise1 != null) r.pattern = trimPattern(r.idle1, r.cruise1);
   return r;
+}
+// نمط التسريب/الوقود فقط لو الخلطة فعلاً فقيرة (موجبة >5%)، لا لمجرد فرق بين خمول ودوران
+const trimPattern = (idle, high) => idle > 5 && idle - high > 5 ? 'vacuum' : high > 5 && idle - high < -5 ? 'delivery' : 'flat';
+const trimWord = x => x > 10 ? 'فقيرة' : x < -10 ? 'غنية' : null;
+// Total trim of each bank now, in one line: it names the bank that is out of ±10%.
+export function trimText(t1, t2 = null) {
+  const out = [[1, t1], [2, t2]].filter(([, x]) => x != null && trimWord(x));
+  return out.length ? out.map(([b, x]) => `خلطة البنك ${b} ${trimWord(x)}: الكمبيوتر ${x > 0 ? 'يضيف' : 'ينقص'} وقود`).join('، و') : 'طبيعي (±10%)';
+}
+// What one bank does from idle to high rpm. null = within ±10%.
+export function trimVerdict(bank, idle, high) {
+  const w = trimWord(high) || trimWord(idle); if (!w) return null;
+  const p = trimPattern(idle, high);
+  const why = w === 'غنية' ? (high - idle > 5 ? 'وتتحسن مع الدوران → بخاخ يهرّب أو بلف التبخير (Purge) عالق مفتوح' : 'على كل الدورانات → ضغط بنزين عالي أو بخاخ يهرّب أو MAF يقرأ زيادة')
+    : p === 'vacuum' ? 'على الخمول وتتحسن على الدوران العالي → بصمة تسريب هواء (فاكيوم)'
+    : p === 'delivery' ? 'وتزيد مع الدوران/الحِمل → ضعف ضغط الوقود أو MAF يقرأ أقل' : 'تقريبًا بنفس القدر على كل الدورانات → MAF أو ضغط الوقود أو تسريب عادم';
+  return `البنك ${bank} خلطته ${w} ${why} [تقديري]`;
 }
 
 // ctx: {dtcs:[{code, module, kind}], live:{pid:value}, volt, running, trims, mode06:[rows], displacement}

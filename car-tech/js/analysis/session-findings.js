@@ -1,6 +1,6 @@
 // What a recorded session says: the numbers (computeStats) and the verdicts on them (liveFindings).
 // Pure functions over a saved recording, so old sessions and reports are judged the same way.
-import { PIDS, chargeRange, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
+import { PIDS, chargeRange, chargeState, combineReadiness, readinessStats, m6State, midName } from '../protocol/obd.js';
 import { maxOf, minOf } from '../common/util.js';
 import { modsOf, knownTest } from '../vehicle/mods.js';
 import { enhancedPidInfo, enhancedOrder, profileFor } from '../makes/index.js';
@@ -228,9 +228,14 @@ export function liveFindings(r, S = computeStats(r)) {
     // regulated charging goes down on purpose inside its band: only under the band is it a fault
     const sink = e.spanMin && e.lastAvg < e.firstAvg - 0.15 && (low || (e.falling && (!rvc || e.lastAvg < cr.ok[0])));
     if (sink) out.push({ kind: 'bad', area: 'elec', t: `${e.falling ? 'الفولت ينزل مع الوقت' : 'الفولت نزل وما رجع'} والمكينة شغالة (من ${n2(e.firstAvg)} إلى ${n2(e.lastAvg)} فولت)`, d: `${e.falling ? `خلال ${mins(e.spanMin * 60)} نزل تقريبًا ${n2(e.fall10)} فولت كل 10 دقائق` : 'آخر الجلسة تحت المدى الطبيعي للشحن'} — الدينمو ما يغطي الأحمال: افحص سير الدينمو وأطرافه والأرضي، ثم الدينمو نفسه.` });
-    else if (rvc) out.push({ kind: (e.avg > 16 || e.max > 16) ? 'bad' : e.avg < 12.3 ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, d: `${(e.avg > 16 || e.max > 16) ? 'شحن زائد: الفولت تجاوز الحد الآمن (المصنع يسمح حتى 15.5، وفوق 16 عطل) — افحص منظّم الدينمو وحساس تيار البطارية على الكيبل السالب. ' : ''}${e.avg < 12.3 ? 'أقل من المتوقع حتى لنظام RVC' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (وضع الشحن في RVC: البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود في نظام RVC (من 12.5 إلى 13.1 فولت على البطارية، والكمبيوتر يقرا أقل بشوي)'}${e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : ''}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — ${e.avg >= 13.4 ? 'لازم يثبت فوق 13.5 فولت وما ينزل مع الأحمال' : 'لازم يرتفع بين 13.9 و 14.5 فولت'}.` });
-    else if (e.avg < 13.2) out.push({ kind: 'bad', area: 'elec', t: `الشحن ضعيف: متوسط ${n2(e.avg)} فولت والمكينة شغالة`, d: 'المتوقع من 13.5 إلى 14.8 فولت. افحص سير الدينمو وأطرافه والأرضي ثم الدينمو.' });
-    else out.push({ kind: 'info', area: 'elec', t: `شحن طبيعي: بين ${n2(e.min)} و ${n2(e.max)} فولت والمكينة شغالة (متوسط ${n2(e.avg)})`, d: 'المتوقع للسيارات بدون شحن ذكي: بين 13.5 و 14.8 فولت، حسب كمبيوتر المكينة.' });
+    else {
+      const st = chargeState(cr, e.avg, e.max), range = `بين ${n2(e.min)} و ${n2(e.max)} فولت (متوسط ${n2(e.avg)}) حسب كمبيوتر المكينة`, trend = e.lastAvg != null && e.firstAvg != null ? `؛ أول الجلسة ${n2(e.firstAvg)} وآخرها ${n2(e.lastAvg)} فولت` : '';
+      const usual = cr.note || `المتوقع والمكينة شغالة بين ${n1(cr.ok[0])} و ${n1(cr.ok[1])} فولت حسب كمبيوتر المكينة`;
+      if (st === 'high' || st === 'above') out.push({ kind: st === 'high' ? 'bad' : 'warn', area: 'elec', t: `${st === 'high' ? 'شحن زائد' : 'الشحن أعلى من المعتاد'}: ${range}`, d: `الطبيعي لهالسيارة لين ${n1(cr.ok[1])} فولت، وفوق ${n1(cr.warn[1])} عطل${trend}. افحص منظّم الدينمو${rvc ? ' وحساس البطارية على الكيبل السالب' : ''}${st === 'above' ? '. لو البطارية فاضية أو الجو بارد جدًا يصير لحظات، فأعد القياس بعد مشوار' : ''}.` });
+      else if (rvc) out.push({ kind: st === 'low' ? 'warn' : 'info', area: 'elec', t: `الشحن والمكينة شغالة: ${range}`, d: `${st === 'low' ? 'أقل من المتوقع حتى للشحن الذكي' : e.avg >= 13.4 ? 'الدينمو يشحن فعليًا (البطارية تتعبّى أو فيه أحمال شغالة)' : 'هذا وضع توفير الوقود: الكمبيوتر منزّل الشحن عمدًا'}${trend}. ${cr.note}. الحكم الحقيقي باختبار الأحمال: شغّل الأنوار العالية والمروحة على الأعلى ومزيل الضباب 20 ثانية — ${e.avg >= 13.4 ? 'لازم يثبت فوق 13.5 فولت وما ينزل مع الأحمال' : 'لازم يرتفع الفولت معها'}.` });
+      else if (st === 'low') out.push({ kind: 'bad', area: 'elec', t: `الشحن ضعيف: متوسط ${n2(e.avg)} فولت والمكينة شغالة`, d: `${usual}. افحص سير الدينمو وأطرافه والأرضي ثم الدينمو.` });
+      else out.push({ kind: 'info', area: 'elec', t: `شحن طبيعي: بين ${n2(e.min)} و ${n2(e.max)} فولت والمكينة شغالة (متوسط ${n2(e.avg)})`, d: `${usual}.` });
+    }
   }
   const rpmS = ser(0x0c), ranAt = rpmS ? rpmS.pts.some(p => p[1] > 400) : null;
   if (rpmS && !ranAt) out.push({ kind: 'info', area: null, t: 'المكينة ما اشتغلت طول الجلسة', d: 'الدوران ما تعدّى 400 لفة: أحكام الشحن والحساسات اللي تحتاج مكينة شغالة ما تنطبق على هالجلسة.' });
@@ -253,6 +258,16 @@ export function liveFindings(r, S = computeStats(r)) {
     if (v.length < 30) continue;
     const lo = minOf(v), hi = maxOf(v);
     if (hi - lo < 0.1 && lo > 0.35 && hi < 0.55) out.push({ kind: 'warn', area: 'elec', t: `حساس الأكسجين الخلفي — البنك ${bank} متجمّد قرب 0.45 فولت (بين ${n2(lo)} و ${n2(hi)})`, d: `هذا فولت الانحياز اللي يطلعه الكمبيوتر لما الحساس ما يرد: غالبًا الحساس نفسه خربان أو سلكه/سخّانه مقطوع. حكم الدبة (Mode 6 وأكواد P042x/P043x) لهالبنك ما يعتمد عليه لين ينصلح الحساس.${modsOf(r.vehicle).catOff ? ' دبات سيارتك محذوفة، فالحساس الخلفي السليم لازم يتذبذب مثل الأمامي — ثباته هنا عطل حساس أو سلك، أو إنه ملغى من البرمجة.' : ''} ثقة: أفضل جهد.` });
+  }
+  // oil pressure under its range for 10 s with the engine running (the first seconds after a start do not count)
+  const oilP = byPid(r, '221470'), oilR = oilP && enhancedPidInfo(oilP)?.rg;
+  if (oilR && rpmS) {
+    const starting = startsOf(rpmS); let from = null, held = 0, low = null, was = null;
+    for (const [t, x] of oilP.pts) {
+      if (x >= oilR.ok[0] || !((at(rpmS, t) || 0) > 400) || starting(t)) { from = null; continue; }
+      from ??= t; held = Math.max(held, t - from); if (low == null || x < low) { low = x; was = at(rpmS, t); }
+    }
+    if (held >= 10000) out.push({ kind: low < oilR.warn[0] ? 'bad' : 'warn', area: 'mech', t: `ضغط الزيت ${low < oilR.warn[0] ? 'واطي جدًا' : 'واطي'}: نزل إلى ${n1(low)} كيلوباسكال (${n1(low * 0.145)} psi) على ${n1(was)} لفة`, d: `${low < oilR.warn[0] ? 'لا تشغّل المكينة لين تتأكد. ' : ''}شيّك مستوى الزيت أول، وبعده قِس الضغط بساعة على المكينة: لو الساعة تقرا طبيعي فالحساس أو سلكه هو الخربان، ولو واطي فالطرمبة أو المصفّى أو السبايك. المعتاد بين ${n1(oilR.ok[0])} و ${n1(oilR.ok[1])} كيلوباسكال [أفضل جهد].` });
   }
   // near the point where this car's own computer sets a code, held for 10 s with the engine running
   const lim = profileFor(r.vehicle).limits(r.vehicle || {});

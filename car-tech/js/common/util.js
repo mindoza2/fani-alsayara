@@ -31,6 +31,7 @@ export function fmtTime(ms) {
 // fault request are counted out loud (CLAUDE.md §8).
 export function noFaultText(ecus, base = 'لا توجد أعطال') {
   const n = (ecus || []).filter(e => e.status === 'partial' || (e.readError && e.status !== 'fault')).length;
+  if (n && n === ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length && base === 'لا توجد أعطال') return 'أعطال الكمبيوترات ما انقرأت';
   return n ? `${base} في الكمبيوترات المقروءة · ${n === 1 ? 'كمبيوتر واحد' : n + ' كمبيوترات'} أعطاله غير مقروءة` : base;
 }
 // Math.max(...arr) throws on very long arrays (Safari stops near 65k arguments): long sessions use these.
@@ -105,7 +106,7 @@ export async function confirmAction({ title, what, reversible, extra = '', dange
     : reversible
       ? `<div class="ok-box">↺ قابل للتراجع: ${esc(reversible === true ? 'نعم' : reversible)}</div>`
       : `<div class="danger">⚠ غير قابل للتراجع — لا يمكن استرجاع الحالة السابقة بعد التنفيذ.</div>`;
-  const tw = typeWord ? `<label class="f">للتأكيد اكتب: <b>${esc(typeWord)}</b></label><input type="text" id="cfType" autocomplete="off">` : '';
+  const tw = typeWord ? `<label class="f" for="cfType">للتأكيد اكتب: <b>${esc(typeWord)}</b></label><input type="text" id="cfType" autocomplete="off">` : '';
   const body = `<p>${what}</p>${extra}${rev}${tw}`;
   const r = await modal(title, body, [
     { label: 'إلغاء', value: false, cls: 'ghost' },

@@ -27,6 +27,7 @@ export function bleSupport() {
   return { ok: true };
 }
 
+const closedAt = new WeakMap(); // when this app itself closed a device: its «disconnected» event can arrive late, after the same device was opened again
 export class BleTransport {
   constructor(extraServices = []) {
     this.kind = 'ble';
@@ -40,7 +41,11 @@ export class BleTransport {
   async request() {
     const optionalServices = [...new Set([...BLE_REFERENCE.map(r => full(r.svc)), ...this.extra.map(full)])];
     this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices });
-    this.device.addEventListener('gattserverdisconnected', () => { this.wr = this.nt = null; this.onDisconnect(); });
+    const d = this.device;
+    d.addEventListener('gattserverdisconnected', () => {
+      if (this.device !== d || !this.wr || (d.gatt.connected && Date.now() - (closedAt.get(d) || 0) < 5000)) return;
+      this.wr = this.nt = null; this.onDisconnect();
+    });
   }
   async connect(log = () => {}) {
     if (!this.device) await this.request();
@@ -94,7 +99,7 @@ export class BleTransport {
   async reconnect(log) { if (!this.device) throw new Error('لا توجد قطعة سابقة'); return this.connect(log); }
   async close() {
     try { this.nt?.removeEventListener('characteristicvaluechanged', this._handler); } catch {}
-    const d = this.device; this.device = null;
+    const d = this.device; this.device = null; if (d) closedAt.set(d, Date.now());
     try { d?.gatt?.disconnect(); } catch {}
   }
 }
@@ -139,7 +144,7 @@ export class DemoTransport {
   setCar(kind) {
     this.car = kind;
     if (kind === 'hyundai') {
-      this.vin = 'KMHLN41E8NU268077';
+      this.vin = 'KMHLN41E6NU000001';
       Object.assign(this.modDtc, { 0x7a8: [['C1312', 0, 0x08], ['C1313', 0, 0x08], ['C1314', 0, 0x08], ['C1315', 0, 0x08], ['C1662', 0, 0x08], ['C1663', 0, 0x08]], 0x7d9: [['C1613', 0x08, 0x08]], 0x7da: [], 0x7ce: [] });
     }
   }

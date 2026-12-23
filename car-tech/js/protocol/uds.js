@@ -2,7 +2,7 @@
 // clearing, identification, service/routine/IO discovery and execution. Nothing here is
 // tied to one car: it scans and reports what actually answers, with honest error meanings.
 import { hex2, hex3, hex4, sleep } from '../common/util.js';
-import { NRC } from '../hw/elm.js';
+import { NRC, READ_SIDS } from '../hw/elm.js';
 import { routineBlocked } from './safety.js';
 import { dtcFromBytes, requestAgain } from './obd.js';
 import { profileFor } from '../makes/index.js';
@@ -26,6 +26,8 @@ export const SIDS = {
   0x30: 'تحكم مدخلات/مخرجات محلي (KWP)', 0x3b: 'كتابة بيانات محلية (KWP/GMLAN)', 0xa9: 'قراءة معلومات تشخيص (GMLAN)', 0xae: 'التحكم بجهاز (GMLAN)', 0x34: 'طلب تنزيل (برمجة)', 0x36: 'نقل بيانات (برمجة)',
 };
 const PROBE_SAFE = new Set([0x19, 0x22, 0x23, 0x3e, 0x18, 0x1a, 0x21, 0xa9]);
+// The computer took a command and answered only «still working»: what became of it is not known, and it is never sent again.
+const UNKNOWN = { ok: false, unknown: true, error: 'الكمبيوتر استلم الأمر وقال «قيد التنفيذ»، وما وصلت النتيجة النهائية. ما أعدنا إرساله عشان ما يتنفذ مرتين — تأكد بنفسك أو أعد القراءة' };
 export function nrcText(n) { return NRC[n] || `رمز رفض 0x${hex2(n)}`; }
 
 
@@ -72,13 +74,18 @@ export class ModuleLayer {
     let r = await (again ? requestAgain(this.elm, hex, timeout, mod.res) : this.elm.request(hex, timeout)), m = pick(r);
     // "78 = still working": the final answer comes after a short-listening adapter has stopped, so listen
     // longer and ask again (up to 3 times); the adapter's normal timing comes back whatever happens.
-    if (m?.neg && m.nrc === 0x78) {
+    // Only a request that changes nothing: a routine or a write asked again would run again (see _change).
+    if (m?.neg && m.nrc === 0x78 && (READ_SIDS.has(parseInt(hex.slice(0, 2), 16)) || /^(10|3103)/.test(hex))) {
       try {
         await this.elm.at('AT0'); await this.elm.at('STFF');
         for (let i = 0; i < 3 && m?.neg && m.nrc === 0x78; i++) { await sleep(400); r = await this.elm.request(hex, Math.max(timeout, 5000)); m = pick(r); }
       } finally { await this.elm.at('AT1'); await this.elm.at('ST32'); }
     }
     return { m, r };
+  }
+  // A command that changes something goes out once, with the adapter already on its longest wait for the final answer.
+  async _change(mod, hex, timeout) {
+    try { await this.elm.at('AT0'); await this.elm.at('STFF'); return (await this._req(mod, hex, timeout)).m; } finally { await this.elm.at('AT1'); await this.elm.at('ST32'); }
   }
   // One slow try (adapter listens ~1s) for a module that answered the scan but not this request.
   async _slowReq(mod, hex, timeout) {
@@ -143,7 +150,8 @@ export class ModuleLayer {
   async clearDtcs(mod, proto) {
     await this._to(mod);
     const req = { KWP2000: '14FF00', GMLAN: '04' }[proto] || '14FFFFFF'; // GMLAN: GMW3110 8.1, this computer only
-    const { m } = await this._req(mod, req, 6000);
+    const m = await this._change(mod, req, 6000);
+    if (m?.neg && m.nrc === 0x78) return UNKNOWN;
     if (m && !m.neg && m.bytes[0] === parseInt(req.slice(0, 2), 16) + 0x40) return { ok: true };
     return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد على أمر المسح' };
   }
@@ -228,11 +236,11 @@ export class ModuleLayer {
     await this._to(mod);
     await this._req(mod, '1003', 2500);
     try {
-      const { m } = await this._req(mod, '3101' + hex4(rid) + params, 10000);
-      if (m && !m.neg && m.bytes[0] === 0x71) {
+      const m = await this._change(mod, '3101' + hex4(rid) + params, 10000), wait = m?.neg && m.nrc === 0x78;
+      if (wait || (m && !m.neg && m.bytes[0] === 0x71)) {
         await sleep(500);
-        const r2 = await this._req(mod, '3103' + hex4(rid), 4000);
-        return { ok: true, data: m.bytes.slice(4).map(hex2).join(' '), result: r2.m && !r2.m.neg ? r2.m.bytes.slice(4).map(hex2).join(' ') : null };
+        const r2 = await this._req(mod, '3103' + hex4(rid), 4000), result = r2.m && !r2.m.neg ? r2.m.bytes.slice(4).map(hex2).join(' ') : null;
+        return wait && result == null ? UNKNOWN : { ok: true, data: wait ? '' : m.bytes.slice(4).map(hex2).join(' '), result };
       }
       return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
     } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)
@@ -241,19 +249,20 @@ export class ModuleLayer {
     await this._to(mod);
     await this._req(mod, '1003', 2500);
     try {
-      const { m } = await this._req(mod, '2F' + hex4(did) + '03' + stateHex, 4000);
-      if (!(m && !m.neg && m.bytes[0] === 0x6f)) return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
+      const m = await this._change(mod, '2F' + hex4(did) + '03' + stateHex, 4000), wait = m?.neg && m.nrc === 0x78;
+      if (!wait && !(m && !m.neg && m.bytes[0] === 0x6f)) return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
       const t0 = Date.now();
       while (Date.now() - t0 < seconds * 1000) { await sleep(1500); await this._req(mod, '3E00', 800); }
-      const back = await this._req(mod, '2F' + hex4(did) + '00', 3000);
-      return { ok: true, returned: !!(back.m && !back.m.neg) };
+      const back = await this._req(mod, '2F' + hex4(did) + '00', 3000); // also after «still working»: the part may be on
+      return { ...(wait ? UNKNOWN : { ok: true }), returned: !!(back.m && !back.m.neg) };
     } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)
   }
   async writeDid(mod, did, dataHex) {
     await this._to(mod);
     await this._req(mod, '1003', 2500);
     try {
-      const { m } = await this._req(mod, '2E' + hex4(did) + dataHex, 5000);
+      const m = await this._change(mod, '2E' + hex4(did) + dataHex, 5000);
+      if (m?.neg && m.nrc === 0x78) return UNKNOWN;
       if (m && !m.neg && m.bytes[0] === 0x6e) return { ok: true };
       return { ok: false, error: m?.neg ? nrcText(m.nrc) : 'لا رد من الكمبيوتر' };
     } finally { await this._req(mod, '1001', 2000); } // back to the default session (CLAUDE.md §8)

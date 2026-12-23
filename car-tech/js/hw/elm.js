@@ -29,7 +29,7 @@ export function canFrame(line, is29) {
   return { id: c.slice(0, hl), data: c.slice(hl).match(/../g).map(x => parseInt(x, 16)) };
 }
 // Requests that change nothing in the car: only these may be repeated after a damaged answer.
-const READ_SIDS = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0a, 0x18, 0x19, 0x1a, 0x21, 0x22, 0x3e]);
+export const READ_SIDS = new Set([0x01, 0x02, 0x03, 0x06, 0x07, 0x09, 0x0a, 0x18, 0x19, 0x1a, 0x21, 0x22, 0x3e]);
 
 export class Elm {
   constructor(transport) {
@@ -42,10 +42,13 @@ export class Elm {
   }
   _onData(d) {
     this.buf += d;
-    if (this.buf.includes('>') && this.pending) {
+    if (!this.pending) { if (/LV RESET|ELM327/.test(this.buf)) { this.dirty = true; this.buf = ''; } return; } // it restarted by itself (low voltage): its settings are gone
+    if (this.buf.includes('>')) {
       const raw = this.buf.slice(0, this.buf.lastIndexOf('>'));
       this.buf = this.buf.slice(this.buf.lastIndexOf('>') + 1);
-      const p = this.pending; this.pending = null; clearTimeout(p.timer); p.res(raw);
+      const p = this.pending; this.pending = null; clearTimeout(p.timer);
+      if (/LV RESET/.test(raw) || (/^(ATRV|[0-9A-F]+)$/.test(p.cmd) && /ELM327/.test(raw))) this.dirty = true;
+      p.res(raw);
     }
   }
   _log(dir, s) { this.log.push(`${dir} ${s}`); if (this.log.length > 400) this.log.splice(0, 100); bus.emit('elmlog'); }
@@ -59,7 +62,7 @@ export class Elm {
       return new Promise((res) => {
         this.buf = '';
         const mine = {
-          res: raw => { this._log('←', raw.replace(/\r+/g, ' | ').trim()); res(raw); },
+          cmd, res: raw => { this._log('←', raw.replace(/\r+/g, ' | ').trim()); res(raw); },
           timer: setTimeout(() => {
             if (this.pending === mine) this.pending = null;
             this._quietUntil = Date.now() + 600;
@@ -86,7 +89,7 @@ export class Elm {
     progress('إعادة تهيئة القطعة (ATZ)…');
     await this.send('ATZ', 4000); await sleep(300);
     // some clones answer ATZ late; flush with a harmless command
-    await this.at('E0'); await this.at('E0');
+    await this.at('E0'); await this.at('E0'); this.dirty = false;
     for (const c of ['L0', 'S1', 'H1', 'AT1', 'CAF1']) await this.at(c);
     this.info.version = (await this.at('I')).replace(/^ATI/, '');
     this.info.desc = await this.at('@1');
@@ -142,10 +145,10 @@ export class Elm {
     if (this._restoring) return this._restoring;
     this._restoring = (async () => {
       // warm start first: it clears everything a raw command may have set (CFC, CEA, V, CSM, R, filters…)
-      await this.send('ATWS', 3000); await sleep(200);
+      await this.send('ATWS', 3000); await sleep(200); this.dirty = false; // another reset from here on marks it again
       for (const c of ['E0', 'L0', 'S1', 'H1', 'AT1', 'CAF1', 'CRA', 'FCSM0', 'ST32']) await this.at(c);
       if (this.proto) await this.at('SP' + this.proto.toString(16).toUpperCase());
-      this.curHeader = null; this._auto = false; this._physical = false; this.dirty = false;
+      this.curHeader = null; this._auto = false; this._physical = false;
       await this.functional();
     })();
     try { await this._restoring; } finally { this._restoring = null; }
@@ -154,8 +157,8 @@ export class Elm {
 
   async voltage() {
     const r = await this.at('RV', 1500);
-    const m = r.match(/(\d+(\.\d+)?)\s*V?/i);
-    return m ? parseFloat(m[1]) : null;
+    const v = parseFloat(r.match(/(?:^|\s)(\d{1,2}(?:\.\d+)?)\s*V?(?=\s|$)/i)?.[1]);
+    return v > 4 && v < 36 ? v : null; // anything else is not a battery: «ELM327 v1.5» after a restart, 0.0V from a broken clone
   }
 
   // ---------------- addressing ----------------
@@ -201,6 +204,11 @@ export class Elm {
   async request(hex, timeout = 4000) {
     const cmd = hex.replace(/\s+/g, '').toUpperCase();
     const phys = this._physical && this.curHeader === this._phys?.split(':')[0] ? this._phys.split(':').map(x => parseInt(x, 16)) : null, known = phys || this._auto;
+    // the adapter lost its settings since the last request: set it up first. An address set by the caller is his to set again, as below.
+    if (this.dirty) {
+      await this.restoreState(); if (phys) await this.physical(...phys);
+      if (!known) return this.parse('LV RESET', cmd);
+    }
     let r = this.parse(await this.send(cmd, timeout), cmd);
     // low voltage reset the adapter and wiped its settings: set it up again, talk to the same computer, and repeat a read once.
     // A command that changes something is never repeated, nor one whose address was set by the caller.

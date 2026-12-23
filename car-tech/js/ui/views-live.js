@@ -2,9 +2,10 @@ import { startLive, stopLive } from '../live/poll.js';
 // Live data, trip recorder / guided tests, predictive trends, phone sensors.
 import { $, $$, esc, bus, toast, conf, fmtDate, fmtTime, uid, sleep, linreg, download, shareFile, confirmAction, safeImg, withTimeout, keepAwake } from '../common/util.js';
 import { app, requireConn, readVoltNow, exclusive } from '../scan/core.js';
-import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange } from '../protocol/obd.js';
+import { PIDS, pidName, rangeStatus, VOLT_RANGES, chargeRange, chargeState } from '../protocol/obd.js';
 import { pidGauge, updatePidGauge, drawChart, sparkline } from './widgets.js';
-import { trimAnalysis } from '../analysis/diag.js';
+import { trimAnalysis, trimText, trimVerdict } from '../analysis/diag.js';
+import { knownTest } from '../vehicle/mods.js';
 import { store, settings, saveSettings } from '../common/store.js';
 import { speak } from './nav.js';
 import { tripReportHtml } from '../reports/scan-report.js';
@@ -77,13 +78,13 @@ export function liveView(c) {
     if (!gaugePids.length) gaugePids = sup.filter(p => PIDS[p]?.[4] != null).slice(0, 6);
     if (!chartPids.length) chartPids = [0x0c, 0x07, 0x09].filter(p => sup.includes(p)).slice(0, 2);
     c.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row wrap">
-      <label class="small muted">الكمبيوتر:</label><select id="lEcu" style="width:auto">${ecus.map(e => `<option value="${e}" ${e === ecu ? 'selected' : ''}>${esc(app.ecus.get('std:' + e)?.name || e)} (${app.pidSupport.get(e).size} قيمة)</option>`).join('')}</select>
+      <label class="small muted" for="lEcu">الكمبيوتر:</label><select id="lEcu" style="width:auto">${ecus.map(e => `<option value="${e}" ${e === ecu ? 'selected' : ''}>${esc(app.ecus.get('std:' + e)?.name || e)} (${app.pidSupport.get(e).size} قيمة)</option>`).join('')}</select>
       <span class="sp" style="flex:1"></span><span class="small dim">${sup.length} قيمة مكتشفة من الكمبيوتر ${conf('sure')}</span>
-      <select id="lAdd" style="width:auto"><option value="">+ إضافة عدّاد</option>${sup.filter(p => !gaugePids.includes(p) && PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select>
+      <select id="lAdd" aria-label="إضافة عدّاد" style="width:auto"><option value="">+ إضافة عدّاد</option>${sup.filter(p => !gaugePids.includes(p) && PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select>
       ${recBtn()}</div><div id="lRecHint">${recHint()}</div></div>
     <div class="gauges" id="lG"></div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));margin-top:16px">
-      <div class="card"><div class="card-head"><h2>الرسم البياني</h2><span class="sp"></span><select id="lChart" style="width:auto"><option value="">+ قيمة للرسم</option>${sup.filter(p => PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select></div>
+      <div class="card"><div class="card-head"><h2>الرسم البياني</h2><span class="sp"></span><select id="lChart" aria-label="إضافة قيمة للرسم" style="width:auto"><option value="">+ قيمة للرسم</option>${sup.filter(p => PIDS[p]?.[3]).map(p => `<option value="${p}">${esc(pidName(p))}</option>`).join('')}</select></div>
         <div class="row wrap" id="lChips" style="gap:6px;margin-bottom:6px">${chartPids.map((p, i) => `<span class="badge" style="color:${COLORS[i]};border-color:${COLORS[i]}">${esc(pidName(p))} <a href="#" data-rm="${p}" style="color:inherit">✕</a></span>`).join('')}</div>
         <div class="chart-box"><canvas id="lCv"></canvas></div></div>
       <div class="card"><h2>خلطة الوقود (Fuel Trims)</h2><div id="lTrims"></div><h3 style="margin-top:14px">الشحن والفولت</h3><div id="lVolt"></div></div>
@@ -133,7 +134,7 @@ export function liveView(c) {
       const bar = (lab, v) => v == null ? '' : `<div class="row small" style="margin:6px 0"><span style="width:150px">${lab}</span><div class="range-bar" style="flex:1"><div class="ok" style="left:30%;right:30%"></div><div class="mk" style="left:${Math.max(0, Math.min(100, (v + 25) * 2))}%"></div></div><span class="num" style="width:60px;text-align:left">${v > 0 ? '+' : ''}${v.toFixed(1)}%</span></div>`;
       const t1 = vals[6] != null && vals[7] != null ? vals[6] + vals[7] : null, t2 = vals[8] != null && vals[9] != null ? vals[8] + vals[9] : null;
       tr.innerHTML = bar('قصير بنك1', vals[6]) + bar('طويل بنك1', vals[7]) + bar('قصير بنك2', vals[8]) + bar('طويل بنك2', vals[9]) +
-        (t1 != null ? `<div class="small" style="margin-top:6px">التعديل الكلي: بنك1 <b class="num">${t1.toFixed(1)}%</b>${t2 != null ? ` · بنك2 <b class="num">${t2.toFixed(1)}%</b>` : ''} — ${Math.abs(t1) <= 10 && (t2 == null || Math.abs(t2) <= 10) ? '<span style="color:var(--gr)">طبيعي (±10%)</span>' : t1 > 10 ? '<span style="color:var(--am)">الكمبيوتر يضيف وقود: خلطة فقيرة</span>' : '<span style="color:var(--am)">الكمبيوتر ينقص وقود: خلطة غنية</span>'}</div>` : '<div class="dim small">الكمبيوتر لا يعلن عن قيم خلطة الوقود</div>');
+        (t1 != null ? `<div class="small" style="margin-top:6px">التعديل الكلي: بنك1 <b class="num">${t1.toFixed(1)}%</b>${t2 != null ? ` · بنك2 <b class="num">${t2.toFixed(1)}%</b>` : ''} — <span style="color:var(--${[t1, t2 ?? 0].every(x => Math.abs(x) <= 10) ? 'gr' : 'am'})">${trimText(t1, t2)}</span></div>` : '<div class="dim small">الكمبيوتر لا يعلن عن قيم خلطة الوقود</div>');
     }
     const vb = $('#lVolt', c);
     if (vb) {
@@ -157,6 +158,14 @@ export function liveView(c) {
 }
 
 /* =========================== Trip recorder & guided tests =========================== */
+// The voltage of the samples with the engine running, judged by the car's own charging range: adds its lines, false = a fault.
+function runVolt(sm, lines) {
+  const v = sm.filter(x => x.rpm > 400 && x.volt).map(x => x.volt); if (!v.length) return true;
+  const max = Math.max(...v), st = chargeState(chargeRange(app.vehicle), v.reduce((a, x) => a + x, 0) / v.length, max);
+  lines.push(`الفولت والمكينة شغالة: بين ${Math.min(...v).toFixed(2)} و ${max.toFixed(2)}V`);
+  if (st !== 'ok') lines.push({ high: 'شحن زائد: افحص منظّم الدينمو', above: 'الشحن أعلى من المعتاد', low: 'الشحن ضعيف: افحص السير والأطراف والأرضي ثم الدينمو' }[st]);
+  return st === 'ok';
+}
 export const TESTS = {
   charge: {
     name: 'اختبار الشحن', icon: '⚡', engine: 'any', desc: 'يقيس فولت البطارية طافية، ثم على الخمول، ثم على 2000 دورة، ثم مع تشغيل الأحمال.',
@@ -174,8 +183,9 @@ export const TESTS = {
       if (s.rest != null) { const g = s.rest >= 12.4; ok &&= g; out.push(`البطارية طافية ${s.rest.toFixed(2)}V — ${s.rest >= 12.6 ? 'مشحونة' : s.rest >= 12.4 ? 'مقبولة' : 'ضعيفة/غير مشحونة'}`); }
       if (s.idle != null) { const g = s.idle >= lowIdle && s.idle <= hi; ok &&= g; out.push(`على الخمول ${s.idle.toFixed(2)}V — ${g ? rvcOk(s.idle) || 'الدينمو يشحن' : 'خارج المعتاد'}`); }
       if (s.rpm2000 != null) { const g = s.rpm2000 >= low2k && s.rpm2000 <= hi; ok &&= g; out.push(`على 2000 دورة ${s.rpm2000.toFixed(2)}V — ${g ? rvcOk(s.rpm2000) || 'طبيعي' : s.rpm2000 > cr.warn[1] ? 'شحن زائد (منظّم)' : s.rpm2000 > hi ? 'أعلى من المعتاد' : 'شحن ضعيف'}`); }
-      if (s.load != null) { const g = s.load >= 13.2; ok &&= g; out.push(`مع الأحمال ${s.load.toFixed(2)}V — ${g ? 'الدينمو يتحمل الأحمال' : 'ينهار تحت الحِمل (دينمو/سير/أطراف)'}`); }
-      if (cr.rvc && s.idle != null && s.load != null && [s.idle, s.load].every(x => x >= 13.6 && x <= 14.0) && Math.abs(s.load - s.idle) < 0.2) { ok = false; out.push('تنبيه: الفولت ثابت على حوالي 13.8 مع الأحمال وبدونها — ممكن سلك التحكم L أو فيش الدينمو مفصول. أعد الاختبار والبطارية مشحونة، وإذا تكرر افحصهم.'); }
+      if (s.load != null) { const g = s.load >= 13.2 && s.load <= hi; ok &&= g; out.push(`مع الأحمال ${s.load.toFixed(2)}V — ${g ? 'الدينمو يتحمل الأحمال' : s.load > hi ? 'أعلى من المعتاد: شحن زائد (منظّم)' : 'ينهار تحت الحِمل (دينمو/سير/أطراف)'}`); }
+      if ([s.idle, s.rpm2000, s.load].every(x => x == null)) { ok = false; out.push('ما وصلت قراءة فولت والمكينة شغالة، فما أقدر أحكم على الشحن. أعد الاختبار أو قِس بملتيميتر'); }
+      if (cr.fallback && s.idle != null && s.load != null && [s.idle, s.load].every(x => Math.abs(x - cr.fallback) <= 0.2) && Math.abs(s.load - s.idle) < 0.2) { ok = false; out.push('تنبيه: الفولت ثابت على حوالي 13.8 مع الأحمال وبدونها — ممكن سلك التحكم L أو فيش الدينمو مفصول. أعد الاختبار والبطارية مشحونة، وإذا تكرر افحصهم.'); }
       if (cr.rvc) out.push(`${cr.note} — الحكم الأهم خطوة الأحمال: لازم يرتفع الفولت فيها`);
       return { ok, lines: out };
     },
@@ -186,8 +196,9 @@ export const TESTS = {
     verdict(s) {
       if (s.min == null) return { ok: false, lines: ['لم تُسجَّل قراءات كافية'] };
       const lines = [`أقل فولت أثناء التدوير ${s.min.toFixed(2)}V`, `الفولت قبل التدوير ${s.before?.toFixed(2) ?? '—'}V`, s.after ? `بعد التشغيل ${s.after.toFixed(2)}V` : ''];
-      const ok = s.min >= 9.6;
-      lines.push(ok ? 'البطارية والسلف ضمن الطبيعي (الحد الأدنى المعتاد 9.6V)' : 'هبوط كبير: بطارية ضعيفة أو سلف يسحب زيادة أو أطراف/أرضي سيئة');
+      // the starter always pulls the battery down: no drop means the cranking itself was not caught
+      const seen = s.before == null || s.before - s.min >= 0.5, ok = seen && s.min >= 9.6;
+      lines.push(!seen ? 'الفولت ما نزل، يعني لحظة التدوير ما انقاست: المكينة ما دارت خلال التسجيل أو القطعة ما لحقت تقرا. أعد الاختبار' : ok ? 'البطارية والسلف ضمن الطبيعي (الحد الأدنى المعتاد 9.6V)' : 'هبوط كبير: بطارية ضعيفة أو سلف يسحب زيادة أو أطراف/أرضي سيئة');
       if (app.conn.elm?.info?.caps?.voltage === false) lines.push('ملاحظة: القطعة لا تدعم قراءة الفولت');
       lines.push('دقة الاختبار محدودة بسرعة القطعة (عادة 5–20 قراءة/ثانية) — قد تفوت أدنى قمة لحظية ' + '');
       return { ok, lines: lines.filter(Boolean) };
@@ -204,11 +215,8 @@ export const TESTS = {
       if (!t || t.idle1 == null || t.cruise1 == null) return { ok: false, lines: ['لا توجد عينات كافية على الخمول وعلى الدوران العالي'] };
       const lines = [`التعديل الكلي بنك1: خمول ${t.idle1.toFixed(1)}% · 2500 دورة ${t.cruise1.toFixed(1)}%`];
       if (t.hasBank2 && t.idle2 != null) lines.push(`بنك2: خمول ${t.idle2.toFixed(1)}% · 2500 دورة ${(t.cruise2 ?? 0).toFixed(1)}%`);
-      const ok = Math.abs(t.idle1) <= 10 && Math.abs(t.cruise1) <= 10;
-      if (ok) lines.push('الخلطة ضمن الطبيعي (±10%)');
-      else if (t.pattern === 'vacuum') lines.push('فقيرة على الخمول وتتحسن على الدوران العالي → بصمة تسريب هواء (فاكيوم) ' + '[تقديري]');
-      else if (t.pattern === 'delivery') lines.push('تزداد فقرًا مع الدوران/الحِمل → ضعف ضغط الوقود أو MAF يقرأ أقل [تقديري]');
-      else lines.push('الانحراف ثابت تقريبًا على كل الدورانات → MAF أو ضغط الوقود أو تسريب عادم [تقديري]');
+      const out = [trimVerdict(1, t.idle1, t.cruise1), t.hasBank2 && t.idle2 != null && t.cruise2 != null ? trimVerdict(2, t.idle2, t.cruise2) : null].filter(Boolean), ok = !out.length;
+      lines.push(...(ok ? ['الخلطة ضمن الطبيعي (±10%)'] : out));
       return { ok, lines };
     },
   },
@@ -216,10 +224,11 @@ export const TESTS = {
     name: 'اختبار حساسات الأكسجين', icon: '〰', engine: 'running', desc: 'يعدّ مرات تبديل الحساس الأمامي ويتأكد من ثبات الخلفي (يحتاج مكينة حارّة).',
     steps: [{ t: 'المكينة حارّة؛ ثبّت الدوران على حوالي 1500–2000 دورة لمدة 20 ثانية', need: 'running', record: 20, fast: [0x14, 0x15, 0x18, 0x19], demo: d => d.setRpm(1800) }],
     verdict(s) {
-      const sm = s.samples || []; const lines = []; let ok = true;
+      const sm = s.samples || []; const lines = [], front = {}; let ok = true;
+      const switches = v => { let n = 0; for (let i = 1; i < v.length; i++) if ((v[i - 1] - 0.45) * (v[i] - 0.45) < 0) n++; return n; };
       for (const [p, n] of [[0x14, 'بنك1 حساس1'], [0x18, 'بنك2 حساس1']]) {
         const v = sm.map(x => x.o2?.[p]).filter(x => x != null); if (v.length < 10) continue;
-        let sw = 0; for (let i = 1; i < v.length; i++) if ((v[i - 1] - 0.45) * (v[i] - 0.45) < 0) sw++;
+        const sw = front[p] = switches(v);
         const dur = (sm.at(-1).t - sm[0].t) / 1000; const hz = sw / 2 / dur;
         const g = hz >= 0.5 && Math.max(...v) > 0.75 && Math.min(...v) < 0.25;
         ok &&= g; lines.push(`${n}: ${sw} تبديل خلال ${dur.toFixed(0)} ث (≈${hz.toFixed(2)} Hz)، مدى ${Math.min(...v).toFixed(2)}–${Math.max(...v).toFixed(2)}V — ${g ? 'نشط' : 'بطيء/محدود'}`);
@@ -227,9 +236,12 @@ export const TESTS = {
       for (const [p, n] of [[0x15, 'بنك1 حساس2'], [0x19, 'بنك2 حساس2']]) {
         const v = sm.map(x => x.o2?.[p]).filter(x => x != null); if (v.length < 10) continue;
         const sp = Math.max(...v) - Math.min(...v);
-        lines.push(`${n} (بعد الحفاز): تذبذب ${sp.toFixed(2)}V — ${sp < 0.3 ? 'ثابت (الحفاز يعمل)' : 'يتذبذب: الحفاز قد يكون ضعيفًا'}`);
+        // a rear sensor that switches with the front one: the converter stores nothing (or is not there)
+        const copies = sp >= 0.3 && front[p - 1] > 0 && switches(v) >= front[p - 1] / 2, known = copies && knownTest(app.vehicle, p === 0x15 ? 0x21 : 0x22);
+        if (copies && !known) ok = false;
+        lines.push(`${n} (بعد الحفاز): تذبذب ${sp.toFixed(2)}V — ${known ? `يقلّد الأمامي، وهذا متوقع: ${known}` : copies ? 'يقلّد الأمامي: الحفاز قد يكون ضعيفًا' : sp < 0.3 ? 'ثابت (الحفاز يعمل)' : 'يتحرك ببطء، ما يقلّد الأمامي'}`);
       }
-      if (!lines.length) lines.push('الكمبيوتر لا يعلن عن حساسات أكسجين ضيقة النطاق (قد تكون واسعة النطاق)');
+      if (!Object.keys(front).length) { ok = false; lines.push('الحساس الأمامي ما انقرا كحساس ضيق النطاق (قد يكون واسع النطاق)، فما أقدر أحكم عليه من هالاختبار'); }
       lines.push('معدّل القراءة عبر البلوتوث محدود؛ النتيجة تقريبية [أفضل جهد]');
       return { ok, lines };
     },
@@ -242,9 +254,9 @@ export const TESTS = {
       const lines = []; let ok = true;
       const maxL = Math.max(...sm.map(x => x.load || 0)), maxR = Math.max(...sm.map(x => x.rpm || 0));
       lines.push(`أقصى حِمل ${maxL.toFixed(0)}% · أقصى دوران ${maxR.toFixed(0)}`);
-      const hi = sm.filter(x => (x.load || 0) > 60); if (hi.length) { const t = hi.reduce((a, x) => a + (x.stft1 || 0) + (x.ltft1 || 0), 0) / hi.length; lines.push(`الخلطة تحت الحِمل العالي ${t.toFixed(1)}%`); if (t > 10) { ok = false; lines.push('فقيرة تحت الحِمل → ضغط الوقود/الطرمبة/الفلتر [تقديري]'); } }
+      const hi = sm.filter(x => (x.load || 0) > 60); if (hi.length) { for (const b of [1, 2]) { if (!hi.some(x => x['ltft' + b] != null)) continue; const t = hi.reduce((a, x) => a + (x['stft' + b] || 0) + (x['ltft' + b] || 0), 0) / hi.length; lines.push(`خلطة البنك ${b} تحت الحِمل العالي ${t.toFixed(1)}%`); if (Math.abs(t) > 10) { ok = false; lines.push(t > 0 ? `البنك ${b} فقير تحت الحِمل → ضغط الوقود/الطرمبة/الفلتر [تقديري]` : `البنك ${b} غني تحت الحِمل → ضغط بنزين عالي أو بخاخ يهرّب [تقديري]`); } } }
       const ectMax = Math.max(...sm.map(x => x.ect || 0)); lines.push(`أعلى حرارة تبريد ${ectMax.toFixed(0)}°C`); if (ectMax > 108) { ok = false; lines.push('حرارة مرتفعة'); }
-      const vs = sm.map(x => x.volt).filter(Boolean); if (vs.length) { const lo = chargeRange(app.vehicle).rvc ? 12.6 : 13.2; lines.push(`الفولت أثناء القيادة ${Math.min(...vs).toFixed(2)}–${Math.max(...vs).toFixed(2)}V`); if (Math.min(...vs) < lo) ok = false; }
+      if (!runVolt(sm, lines)) ok = false;
       return { ok, lines };
     },
   },
@@ -451,17 +463,31 @@ function csvOf(t) {
   const K = [['rpm', 'دوران المكينة (rpm)'], ['speed', 'السرعة (km/h)'], ['ect', 'حرارة التبريد (°C)'], ['load', 'الحِمل (%)'], ['stft1', 'تعديل قصير ب1 (%)'], ['ltft1', 'تعديل طويل ب1 (%)'], ['stft2', 'تعديل قصير ب2 (%)'], ['ltft2', 'تعديل طويل ب2 (%)'], ['maf', 'MAF (g/s)'], ['volt', 'فولت البطارية (V)']];
   return '\ufeff' + ['time,' + K.map(k => `"${k[1]}"`).join(','), ...(t.samples || []).map(x => [localStamp(x.t), ...K.map(([k]) => x[k] ?? '')].join(','))].join('\n');
 }
-function freeVerdict(s) {
-  const sm = s.samples || []; if (sm.length < 5) return { ok: true, lines: ['تسجيل قصير'] };
+export function freeVerdict(s) {
+  const sm = s.samples || []; if (sm.length < 5) return { ok: false, lines: ['تسجيل قصير، ما يكفي للحكم'] };
   const lines = []; let ok = true;
-  const t = trimAnalysis(sm); if (t) { lines.push(`متوسط الخلطة بنك1 ${t.all1.toFixed(1)}%${t.hasBank2 ? ` · بنك2 ${t.all2.toFixed(1)}%` : ''}`); if (Math.abs(t.all1) > 10) { ok = false; lines.push(t.pattern === 'vacuum' ? 'بصمة تسريب هواء [تقديري]' : 'انحراف في الخلطة'); } }
-  const e = sm.map(x => x.ect).filter(x => x != null); if (e.length) { lines.push(`الحرارة ${Math.min(...e).toFixed(0)}–${Math.max(...e).toFixed(0)}°C`); if (Math.max(...e) > 108) ok = false; }
-  const v = sm.map(x => x.volt).filter(Boolean); if (v.length) { lines.push(`الفولت ${Math.min(...v).toFixed(2)}–${Math.max(...v).toFixed(2)}V`); }
+  const t = trimAnalysis(sm);
+  if (t) {
+    lines.push(`متوسط الخلطة بنك1 ${t.all1.toFixed(1)}%${t.hasBank2 ? ` · بنك2 ${t.all2.toFixed(1)}%` : ''}`);
+    const out = [trimVerdict(1, t.idle1 ?? t.all1, t.cruise1 ?? t.all1), t.hasBank2 ? trimVerdict(2, t.idle2 ?? t.all2, t.cruise2 ?? t.all2) : null].filter(Boolean);
+    if (out.length) { ok = false; lines.push(...out); }
+  }
+  const e = sm.map(x => x.ect).filter(x => x != null); if (e.length) { lines.push(`الحرارة بين ${Math.min(...e).toFixed(0)} و ${Math.max(...e).toFixed(0)}°C`); if (Math.max(...e) > 108) { ok = false; lines.push('حرارة مرتفعة'); } }
+  if (!runVolt(sm, lines)) ok = false;
   const sp = sm.map(x => x.speed).filter(x => x != null); if (sp.length) lines.push(`أقصى سرعة ${Math.max(...sp)} كم/س`);
   return { ok, lines };
 }
 
 /* =========================== Predictive (light digital twin) =========================== */
+// Where a value is heading, from [[time, value]]. null: fewer than 3 readings, or all within a week — a line through one day says nothing.
+export function trendOf(pts, [lo, hi]) {
+  const days = pts.map(p => (p[0] - pts[0][0]) / 864e5), now = days.at(-1);
+  if (pts.length < 3 || now < 7) return null;
+  const lr = linreg(days, pts.map(p => p[1])); if (!lr) return null;
+  const cross = lr.slope > 0 && hi < 90 ? (hi - lr.intercept) / lr.slope - now : lr.slope < 0 && lo > -90 ? (lo - lr.intercept) / lr.slope - now : null;
+  const soon = cross != null && cross > 0 && cross < 120;
+  return { perMonth: lr.slope * 30, r2: lr.r2, cross: cross > 0 ? cross : null, state: !soon ? 'steady' : lr.r2 > 0.3 ? 'warn' : 'unclear' };
+}
 export async function twinView(c) {
   c.innerHTML = '<div class="card"><div class="empty"><span class="spin"></span></div></div>';
   const vin = app.vehicle.vin;
@@ -497,21 +523,11 @@ export async function twinView(c) {
   const cards = Object.entries(series).map(([k, s]) => {
     s.pts.sort((a, b) => a[0] - b[0]);
     const n = s.pts.length, last = s.pts.at(-1)?.[1];
-    let pred = '<span class="dim small">يحتاج 3 قياسات على الأقل لحساب الاتجاه</span>', warn = false;
-    if (n >= 3) {
-      const days = s.pts.map(p => (p[0] - s.pts[0][0]) / 864e5), lr = linreg(days, s.pts.map(p => p[1]));
-      if (lr) {
-        const perMonth = lr.slope * 30;
-        const lo = s.lim[0], hi = s.lim[1]; const now = days.at(-1);
-        let cross = null;
-        if (lr.slope > 0 && hi < 90) cross = (hi - lr.intercept) / lr.slope - now;
-        if (lr.slope < 0 && lo > -90) cross = (lo - lr.intercept) / lr.slope - now;
-        warn = cross != null && cross > 0 && cross < 120 && lr.r2 > 0.3;
-        pred = `الاتجاه: <b class="num">${perMonth > 0 ? '+' : ''}${perMonth.toFixed(2)}</b> شهريًا · ثقة الاتجاه R²=${lr.r2.toFixed(2)}${cross != null && cross > 0 && cross < 720 ? ` · قد يصل الحد خلال ~<b class="num">${Math.round(cross)}</b> يوم` : ''}`;
-      }
-    }
+    const tr = trendOf(s.pts, s.lim), warn = tr?.state === 'warn';
+    const pred = tr ? `الاتجاه: <b class="num">${tr.perMonth > 0 ? '+' : ''}${tr.perMonth.toFixed(2)}</b> شهريًا · ثقة الاتجاه R²=${tr.r2.toFixed(2)}${tr.cross != null && tr.cross < 720 ? ` · قد يصل الحد خلال ~<b class="num">${Math.round(tr.cross)}</b> يوم` : ''}`
+      : '<span class="dim small">الاتجاه يحتاج 3 قياسات على الأقل، وبين أولها وآخرها أسبوع أو أكثر</span>';
     const outNow = last != null && (last < s.lim[0] || last > s.lim[1]);
-    return `<div class="card ${warn || outNow ? 'glow' : ''}"><div class="card-head"><h3>${esc(s.n)}</h3><span class="sp"></span>${outNow ? '<span class="badge err">خارج الحد الآن</span>' : warn ? '<span class="badge warn">تحذير مبكر</span>' : n ? '<span class="badge ok">مستقر</span>' : ''}</div>
+    return `<div class="card ${warn || outNow ? 'glow' : ''}"><div class="card-head"><h3>${esc(s.n)}</h3><span class="sp"></span>${outNow ? '<span class="badge err">خارج الحد الآن</span>' : warn ? '<span class="badge warn">تحذير مبكر</span>' : tr ? (tr.state === 'steady' ? '<span class="badge ok">مستقر</span>' : '<span class="badge">الاتجاه مو واضح</span>') : ''}</div>
       <div class="row"><div class="kpi"><div class="v" style="font-size:22px">${last != null ? (+last).toFixed(1) : '—'}</div><div class="l">${n} قياس</div></div><span class="sp" style="flex:1"></span>${sparkline(s.pts.map(p => p[1]), warn || outNow ? '#ffb547' : '#3de0ff')}</div>
       <div class="small" style="margin-top:6px">${pred}</div></div>`;
   });
@@ -556,7 +572,7 @@ export function sensorsView(c) {
   const editor = im => {
     const box = $('#sEdit', c);
     const maxW = 1000, k = Math.min(1, maxW / im.width);
-    box.innerHTML = `<canvas id="sC" style="width:100%;border-radius:12px;margin-top:10px;cursor:crosshair"></canvas><div class="small dim">اضغط على الصورة لوضع دائرة تأشير</div><input type="text" id="sNote" placeholder="ملاحظة (مثال: فيش حساس الأكسجين بنك1 متأكسد)"><div class="btn-row" style="margin-top:8px"><button class="btn primary" id="sSave">حفظ الصورة</button><button class="btn ghost" id="sUndo">تراجع</button></div>`;
+    box.innerHTML = `<canvas id="sC" style="width:100%;border-radius:12px;margin-top:10px;cursor:crosshair"></canvas><div class="small dim">اضغط على الصورة لوضع دائرة تأشير</div><input type="text" id="sNote" aria-label="ملاحظة على الصورة" placeholder="ملاحظة (مثال: فيش حساس الأكسجين بنك1 متأكسد)"><div class="btn-row" style="margin-top:8px"><button class="btn primary" id="sSave">حفظ الصورة</button><button class="btn ghost" id="sUndo">تراجع</button></div>`;
     const cv = $('#sC', box); cv.width = im.width * k; cv.height = im.height * k; const g = cv.getContext('2d');
     const marks = []; const paint = () => { g.drawImage(im, 0, 0, cv.width, cv.height); marks.forEach((m, i) => { g.strokeStyle = '#ff5468'; g.lineWidth = 4; g.shadowColor = '#ff5468'; g.shadowBlur = 8; g.beginPath(); g.arc(m.x, m.y, cv.width / 18, 0, Math.PI * 2); g.stroke(); g.shadowBlur = 0; g.fillStyle = '#ff5468'; g.font = `bold ${cv.width / 30}px IBM Plex Sans Arabic`; g.fillText(String(i + 1), m.x + cv.width / 16, m.y); }); };
     paint();

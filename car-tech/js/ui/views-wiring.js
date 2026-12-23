@@ -78,8 +78,8 @@ export function wiringView(c) {
     ] : [];
     const pl = settings().wiringPlat || 'auto';
     c.innerHTML = `<div class="card" style="margin-bottom:14px"><div class="row wrap">
-      <select id="wSel" style="width:auto;max-width:100%">${ids().map(k => `<option value="${esc(k)}" ${k === id ? 'selected' : ''}>${esc(get(k)?.title || k)}</option>`).join('')}</select>
-      <select id="wPlat" style="width:auto" title="مخطط أي سيارة">
+      <select id="wSel" aria-label="المخطط" style="width:auto;max-width:100%">${ids().map(k => `<option value="${esc(k)}" ${k === id ? 'selected' : ''}>${esc(get(k)?.title || k)}</option>`).join('')}</select>
+      <select id="wPlat" style="width:auto" title="مخطط أي سيارة" aria-label="مخطط أي سيارة">
         <option value="auto" ${pl === 'auto' ? 'selected' : ''}>السيارة: تلقائي</option>
         <option value="gmt900" ${pl === 'gmt900' ? 'selected' : ''}>شاحنات GM ‏2007–2014 (GMT900)</option>
         <option value="generic" ${pl === 'generic' ? 'selected' : ''}>مخططات عامة</option></select>
@@ -160,7 +160,7 @@ export function wiringView(c) {
       <div class="small dim" style="margin-top:8px">وظائف الأطراف ${srcBadge('std')} · الألوان والدوائر ${srcBadge('plat')}</div>`;
     return `<div class="card" style="margin-top:16px"><div class="card-head"><h2>مرجع كهرباء سيارتك</h2>${srcBadge('oem')}<span class="sp"></span>
       <div class="seg" id="wTabs">${[['fuses', 'الفيوزات'], ['relays', 'الريليهات'], ['grounds', 'نقاط الأرضي'], ['modules', 'الكمبيوترات'], ['dlc', 'فيش الفحص']].map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>
-      ${tab !== 'dlc' ? `<input id="wQ" type="search" placeholder="بحث… (مثال: ABS، G103، المكينة)" value="${esc(q)}" style="margin-bottom:10px">` : ''}
+      ${tab !== 'dlc' ? `<input id="wQ" type="search" aria-label="بحث في الفيوزات والأرضيات والكمبيوترات" placeholder="بحث… (مثال: ABS، G103، المكينة)" value="${esc(q)}" style="margin-bottom:10px">` : ''}
       <div id="wRef">${body}</div>
       <div class="small dim" style="margin-top:8px">المصدر: <a href="${SRC.manual}" target="_blank" rel="noopener">دليل المصنّع الكهربائي 2012 ↗</a> ومخطط المصنّع لسييرا 1500 ‏2012 — <a href="${SRC.power}" target="_blank" rel="noopener">توزيع الطاقة ↗</a> · <a href="${SRC.ground}" target="_blank" rel="noopener">توزيع الأرضي ↗</a> · <a href="${SRC.data}" target="_blank" rel="noopener">شبكات البيانات ↗</a></div></div>`;
   };

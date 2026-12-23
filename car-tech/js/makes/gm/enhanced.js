@@ -47,7 +47,7 @@ export const GM_PIDS = [
   ...[1, 2, 3, 4].map(k => P(BCM, 0x5004 + k, `ضغط الكفر ${k}`, 'kPa', b => u16(b) / 16, 'best', { rg: { ok: [220, 320], warn: [180, 360] }, d: 'من حساسات ضغط الكفرات عبر كمبيوتر الهيكل (×0.145 = psi). ترتيب الكفرات حسب برمجة السيارة.' })),
 ];
 const key = p => `${hex3(p.res)}:22${hex4(p.did)}`;
-const sup = new Map(), fails = new Map(), zeros = new Map();
+const sup = new Map(), fails = new Map(), zeros = new Map(), silent = new Set();
 let cursor = 0, pcursor = 0, rot = 0;
 // a misfire counter that keeps reading 0 is asked only every 4th round: the time goes to readings that move
 const quiet = p => /احتراق ناقص/.test(p.n) && (zeros.get(key(p)) || 0) >= 3 && rot % 4 !== 0;
@@ -68,9 +68,9 @@ const cylOk = p => { const n = app.cylinders?.(); return !p.cyl || !n || p.cyl <
 export async function readGmBatch(max = 3) {
   const elm = app.conn.elm;
   if (!elm?.isCan || elm.is29) return [];
+  if (rot++ % 10 === 9 && silent.size) { const [k] = silent; silent.delete(k); sup.delete(k); } // silence is not a refusal: now and then one of them is asked again
   const list = table().filter(p => sup.get(key(p)) !== false && cylOk(p));
   if (!list.length) return [];
-  rot++;
   const pri = list.filter(p => PRIORITY.has(p.did)), rest = list.filter(p => !PRIORITY.has(p.did) && !quiet(p));
   const batch = [];
   if (pri.length) batch.push(pri[pcursor++ % pri.length]);
@@ -84,7 +84,7 @@ export async function readGmBatch(max = 3) {
       const r = await elm.request('22' + hex4(p.did), 700);
       const m = r.msgs.find(x => parseInt(x.ecu, 16) === p.res);
       if (!m && r.garbled) continue; // damaged on the way: says nothing about the car
-      if (!m) { const n = (fails.get(key(p)) || 0) + 1; fails.set(key(p), n); if (n >= 2) sup.set(key(p), false); continue; }
+      if (!m) { const n = (fails.get(key(p)) || 0) + 1; fails.set(key(p), n); if (n >= 2 && sup.get(key(p)) !== true) { sup.set(key(p), false); silent.add(key(p)); } continue; } // one that answered before stays: a lost answer is the link's
       if (m.neg) { if (m.bytes[2] === 0x78) continue; sup.set(key(p), false); continue; } // 78 = الكمبيوتر يعالج الطلب، مو «غير مدعوم» — لا تكتمه
       if (m.bytes[0] !== 0x62 || ((m.bytes[1] << 8) | m.bytes[2]) !== p.did || m.bytes.length < 4) continue;
       sup.set(key(p), true); fails.delete(key(p)); // نجح: صفّر عدّاد الإخفاق عشان إخفاق قديم ما يكتمه
@@ -100,7 +100,7 @@ export async function readGmBatch(max = 3) {
 }
 export const gmSupported = () => table().filter(p => sup.get(key(p)) === true && cylOk(p)).length;
 export const gmCoverage = () => table().filter(cylOk).map(p => ({ name: p.n, mod: p.m, state: sup.get(key(p)) ?? null }));
-export function resetGm() { sup.clear(); fails.clear(); zeros.clear(); cursor = 0; rot = 0; }
+export function resetGm() { sup.clear(); fails.clear(); zeros.clear(); silent.clear(); cursor = 0; rot = 0; }
 
 /* ---------------- identification ---------------- */
 const IDS = { 0x90: 'رقم الهيكل VIN', 0x92: 'المورّد', 0x97: 'اسم النظام / نوع المكينة', 0x98: 'رمز الورشة / جهاز البرمجة', 0x99: 'تاريخ البرمجة', 0x9a: 'معرّف بيانات التشخيص', 0xb0: 'عنوان التشخيص', 0xb4: 'رقم التتبع', 0xc1: 'رقم برنامج 1', 0xc2: 'رقم برنامج 2', 0xc3: 'رقم برنامج 3', 0xc4: 'رقم برنامج 4', 0xc5: 'رقم برنامج 5', 0xc6: 'رقم برنامج 6', 0xcb: 'رقم القطعة النهائي (End model)', 0xcc: 'رقم القطعة الأساسي (Base model)' };

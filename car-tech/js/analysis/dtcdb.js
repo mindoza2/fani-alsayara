@@ -66,6 +66,8 @@ let LIB = {};
 let MAKE = {};
 export function setDtcMake(codes) { MAKE = codes || {}; }
 export const dtcMake = () => MAKE;
+// Run fn with this maker's code texts (a report or an analysis of a car that may not be the connected one).
+export function withDtcMake(codes, fn) { const was = MAKE; setDtcMake(codes); try { return fn(); } finally { MAKE = was; } }
 // Generic family descriptions derived from SAE J2012 structure
 export function describeDtc(code) {
   code = String(code).toUpperCase();

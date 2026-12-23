@@ -3,7 +3,8 @@
 import { store, settings } from '../common/store.js';
 import { session } from '../live/session.js';
 import { describeDtc } from '../analysis/dtcdb.js';
-import { uid } from '../common/util.js';
+import { uid, noFaultText } from '../common/util.js';
+import { hideVin } from '../live/cast.js';
 import { chargeRange } from '../protocol/obd.js';
 import { analyze, analysisCtx, analysisText, orderOf } from '../analysis/analyst.js';
 
@@ -20,13 +21,19 @@ export function aiAvailable() {
   const s = settings();
   return { online: navigator.onLine, key: !!s.apiKey, on: s.aiOn, ready: navigator.onLine && !!s.apiKey && s.aiOn };
 }
+// What was really read: «never scanned» and «could not be read» are not «no faults».
+function faultsText(app, one) {
+  const d = app.allDtcs();
+  if (!d.length && !app.lastScan) return 'ما انفحصت السيارة بعد، فما نقدر نقول فيها أعطال أو لا.';
+  return noFaultText([...app.ecus.values()], d.length ? 'الأعطال المسجلة: ' + d.map(one).join('؛ ') : undefined);
+}
+// What goes to Claude about the car. The chassis number stays on the phone.
 export function buildContext(app) {
   const v = app.vehicle || {};
   const lines = [];
-  lines.push(`السيارة: ${[v.make, v.model, v.year].filter(Boolean).join(' ') || 'غير محددة'}${v.vin ? ' — VIN ' + v.vin : ''}${v.engine ? ' — المكينة ' + v.engine : ''}`);
+  lines.push(`السيارة: ${[v.make, v.model, v.year].filter(Boolean).join(' ') || 'غير محددة'}${v.engine ? ' — المكينة ' + v.engine : ''}`);
   if (app.demo) lines.push('(تنبيه: البيانات الحالية من الوضع التجريبي وليست من سيارة حقيقية)');
-  const d = app.allDtcs();
-  lines.push(d.length ? 'الأعطال: ' + d.map(x => `${x.code} (${x.kindLabel}، ${x.module}) — ${describeDtc(x.code).text}`).join('؛ ') : 'الأعطال: لا يوجد (أو لم يُفحص بعد)');
+  lines.push(faultsText(app, x => `${x.code} (${x.kindLabel}، ${x.module}) — ${describeDtc(x.code).text}`));
   const r = app.readinessSummary?.();
   if (r) lines.push('الجاهزية: ' + r);
   const live = app.liveSnapshot?.();
@@ -37,11 +44,11 @@ export function buildContext(app) {
   if (cr.rvc) lines.push('نظام الشحن: ' + cr.note);
   // the analyst's findings, with each fault's circuit from the car's own wiring
   try { const t = analysisText(analyze(analysisCtx(app))); if (t) lines.push('تحليل المحلّل (ترجيحي):\n' + t); } catch (e) { console.warn(e); }
-  return lines.join('\n');
+  return hideVin(lines.join('\n'), { vin: v.vin });
 }
 export async function askClaude(q, ctx, history = []) {
   const s = settings();
-  const messages = [...history.slice(-6).flatMap(h => [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a }]), { role: 'user', content: `بيانات السيارة الحالية:\n${ctx}\n\nالسؤال: ${q}` }];
+  const messages = hideVin([...history.slice(-6).flatMap(h => [{ role: 'user', content: h.q }, { role: 'assistant', content: h.a }]), { role: 'user', content: `بيانات السيارة الحالية:\n${ctx}\n\nالسؤال: ${q}` }]);
   // a weak mobile connection must not leave the question waiting forever
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 90000);
   try {
@@ -90,8 +97,7 @@ export async function localAnswer(q, app) {
   if (/جاهزي|فحص دوري|readiness/.test(nq) && app.readinessSummary?.()) parts.push('الجاهزية الحالية: ' + app.readinessSummary());
   if (/بطاري|فولت|شحن|دينمو/.test(nq) && app.conn.voltage) { const cr = chargeRange(app.vehicle); parts.push(`فولت البطارية الآن ${app.conn.voltage.toFixed(2)}V. الطبيعي: طافية 12.4–12.7V، شغالة ${cr.rvc ? cr.note : '13.5–14.8V'}.`); }
   if (/اعطال|عطل|اكواد/.test(nq) && !codes.length) {
-    const d = app.allDtcs();
-    parts.push(d.length ? 'الأعطال المسجلة: ' + d.map(x => `${x.code} (${describeDtc(x.code).text})`).join('، ') : 'لا توجد أعطال مسجلة من آخر فحص.');
+    parts.push(faultsText(app, x => `${x.code} (${describeDtc(x.code).text})`) + (app.lastScan ? '' : ' شغّل «الفحص الشامل» أول.'));
     const it = analyze(analysisCtx(app)).items.find(x => !x.known);
     if (it) parts.push(`ابدأ بـ: ${it.title}${it.state ? ` (${it.state})` : ''}${it.causes[0] ? `\n${it.causes[0].t}` : ''}`);
   }

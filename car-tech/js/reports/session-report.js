@@ -8,7 +8,7 @@ import { computeStats, liveFindings, sessionTrims, stateStats, STATES } from '..
 import { modsOf, knownReason } from '../vehicle/mods.js';
 import { PROGRAM_LABEL } from '../vehicle/program.js';
 import { esc, fmtDate, noFaultText, maxOf, minOf } from '../common/util.js';
-import { describeDtc, setDtcMake, dtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
+import { describeDtc, withDtcMake, ftbText, dtcStatusText } from '../analysis/dtcdb.js';
 import { combineReadiness, readinessStats, m6State, M6_LABEL, chargeRange } from '../protocol/obd.js';
 import { AREA } from '../analysis/analyst.js';
 import { analysisCard, codesLine, ecuState, m6Lost, PAST } from './scan-report.js';
@@ -130,8 +130,8 @@ function catEvidence(r, codes) {
 // The report's car may differ from the connected one: its maker codes are used while the report is
 // built, then the connected car's come back.
 export function sessionReportHtml(r) {
-  const prev = dtcMake();
-  try { return buildSessionReport(r); } finally { setDtcMake(prev); }
+  r = { ...r, scans: (r.scans || []).map(s => ({ ...s, dtcs: s.dtcs || [], ecus: s.ecus || [] })) }; // v23 saved a codes-only read without its lists
+  return withDtcMake(profileFor(r.vehicle || {}).codes, () => buildSessionReport(r));
 }
 function buildSessionReport(r) {
   const t0 = r.t, t1 = r.tEnd || Date.now();
@@ -156,7 +156,6 @@ function buildSessionReport(r) {
     <div class="dim">القطعة: ${esc(r.adapter?.name || '—')} ${esc(r.adapter?.version || '')} · البروتوكول: ${esc(r.adapter?.protocol || '—')}${r.analysis?.plat ? ` · المخطط: ${esc(r.analysis.plat)}` : ''} · انتهى: ${esc(r.endedBy || '')}</div></div>`;
 
   // ---------- 1. summary ----------
-  setDtcMake(profileFor(v).codes);
   // computers saved as «on address 0x…» get the name the maker profile knows now
   const nameOf0x = n => { const m = /^كمبيوتر على العنوان 0x([0-9A-F]+)$/i.exec(n || ''); return (m && profileFor(v).moduleName(parseInt(m[1], 16))?.name) || n; };
   const codes = Object.values(r.codes || {});
@@ -308,7 +307,7 @@ function buildSessionReport(r) {
   const scans = r.scans || [];
   h += `<h2>الفحوصات (${scans.length})</h2>`;
   const lastScan = scans[scans.length - 1] || r.final;
-  for (const s of scans) h += `<div class="card"><b>فحص ${rel(s.t, t0)}</b> — ${esc(codesLine(v, s.dtcs, s.ecus)[1])}${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
+  for (const s of scans) h += `<div class="card"><b>${s.partial ? 'قراءة أعطال' : 'فحص'} ${rel(s.t, t0)}</b> — ${esc(codesLine(v, s.dtcs, s.ecus)[1])}${s.dtcs.length ? `: <span class="mono">${esc(s.dtcs.map(d => d.code).join(' '))}</span>` : ''} · فولت ${s.voltage ? n2(s.voltage) + 'V' : '—'}</div>`;
   if (lastScan) {
     const rd = (lastScan.readiness || []).filter(x => x && Array.isArray(x.mons));
     if (rd.length) {
@@ -330,7 +329,7 @@ function buildSessionReport(r) {
       const nf = real.filter(x => m6State(x) === 'fail').length, nr = rest.filter(x => m6State(x) === 'notrun').length;
       h += `<h3>نتائج الاختبارات الذاتية (Mode 6)</h3><div class="card"><div>${real.length} اختبار اشتغل${!real.length ? '' : nf ? `: <span class="bad">${nf} راسب</span>` : ': <span class="ok">كلها ناجحة</span>'}${nr ? ` · <span class="warn">${nr} ما اشتغل بعد</span> (الكمبيوتر ما أعاد الاختبار من آخر مسح للأكواد)` : ''}</div>${m6Lost(lost, x => `${x.midName || ''} (${who(x.ecu)})`)}`;
       if (real.length) h += `<table><tr><th>الاختبار</th><th>القيمة</th><th>الحد</th><th>النتيجة</th></tr>${real.map(row).join('')}</table>`;
-      if (rest.length) h += `<details><summary>${rest.length} سطر ما اشتغل بعد أو قيمة معايرة ثابتة</summary><table><tr><th>الاختبار</th><th>القيمة</th><th>الحد</th><th>الحالة</th></tr>${rest.map(row).join('')}</table></details>`;
+      if (rest.length) h += `<details><summary>${rest.length} سطر ما ينحكم عليه (ما اشتغل بعد، أو قيمة معايرة ثابتة، أو وحدته غير معروفة)</summary><table><tr><th>الاختبار</th><th>القيمة</th><th>الحد</th><th>الحالة</th></tr>${rest.map(row).join('')}</table></details>`;
       h += '</div>';
     }
   }
@@ -347,8 +346,7 @@ function buildSessionReport(r) {
 
   // ---------- what could not be read ----------
   h += `<h2>حدود القراءة</h2><div class="card"><ul>
-    <li>كمبيوترات الشبكة البطيئة (طرف 1 في فيش الفحص) — في شاحنات جنرال موتورز: الوسائد الهوائية، العدادات، المكيف، الراديو، منع السرقة — ما يوصلها محوّل ELM327، فأكوادها وقراءاتها غير موجودة هنا (يحتاج قطعة فيها SW-CAN).</li>
-    <li>حساس تيار البطارية على الكيبل السالب يقراه كمبيوتر الهيكل فقط ولا يطلع على الفيش.</li>
+    ${profileFor(v).unreachable.length ? '<li>كمبيوترات الشبكة البطيئة (طرف 1 في فيش الفحص) — في شاحنات جنرال موتورز: الوسائد الهوائية، العدادات، المكيف، الراديو، منع السرقة — ما يوصلها محوّل ELM327، فأكوادها وقراءاتها غير موجودة هنا (يحتاج قطعة فيها SW-CAN).</li><li>حساس تيار البطارية على الكيبل السالب يقراه كمبيوتر الهيكل فقط ولا يطلع على الفيش.</li>' : '<li>أي كمبيوتر على شبكة ما توصلها قطعة ELM327 أكواده وقراءاته غير موجودة هنا.</li>'}
     <li>القراءات تُسجّل بالتناوب: الأساسية تقريبًا كل ثانية والباقي كل عدة ثوانٍ، وتُحفظ القيمة عند تغيّرها أو كل 5 ثوانٍ.</li>
     ${r.gmCount != null ? `<li>قراءات جنرال موتورز الخاصة اللي ردّت عليها السيارة: ${Number(r.gmCount) || 0}. اللي ما ردّت عليه السيارة ما يظهر.</li>` : ''}
     <li>إذا انقفلت الشاشة أو انقطع البلوتوث يتوقف التسجيل وقتها (يظهر في سجل الأحداث).</li></ul></div>`;

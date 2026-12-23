@@ -186,18 +186,18 @@ export function connectView(c) {
     </div>
     <div class="card"><h2>تعريف السيارة</h2>
       <div class="small muted">يُقرأ رقم الهيكل تلقائيًا عند الاتصال (AutoVIN). يمكنك إدخاله أو اختيار السيارة يدويًا.</div>
-      <label class="f">رقم الهيكل VIN</label><input type="text" id="vVin" class="mono" maxlength="17" value="${esc(v.vin || '')}" placeholder="17 خانة">
-      <div class="grid g3" style="gap:8px"><div><label class="f">الشركة</label><input type="text" id="vMake" value="${esc(v.make || '')}" list="makes"></div><div><label class="f">الطراز</label><input type="text" id="vModel" value="${esc(v.model || '')}"></div><div><label class="f">السنة</label><input type="number" id="vYear" value="${esc(v.year || '')}"></div></div>
+      <label class="f" for="vVin">رقم الهيكل VIN</label><input type="text" id="vVin" class="mono" maxlength="17" value="${esc(v.vin || '')}" placeholder="17 خانة">
+      <div class="grid g3" style="gap:8px"><div><label class="f" for="vMake">الشركة</label><input type="text" id="vMake" value="${esc(v.make || '')}" list="makes"></div><div><label class="f" for="vModel">الطراز</label><input type="text" id="vModel" value="${esc(v.model || '')}"></div><div><label class="f" for="vYear">السنة</label><input type="number" id="vYear" value="${esc(v.year || '')}"></div></div>
       <datalist id="makes">${MAKES.map(m => `<option value="${m}">`).join('')}</datalist>
-      <div class="grid g2" style="gap:8px"><div><label class="f">المكينة (وصف)</label><input type="text" id="vEng" value="${esc(v.engine || '')}" placeholder="مثال: V8 6.2L"></div><div><label class="f">سعة المكينة (لتر) — للتقديرات</label><input type="number" step="0.1" id="vDisp" value="${esc(vehDisplacement() || '')}"></div></div>
+      <div class="grid g2" style="gap:8px"><div><label class="f" for="vEng">المكينة (وصف)</label><input type="text" id="vEng" value="${esc(v.engine || '')}" placeholder="مثال: V8 6.2L"></div><div><label class="f" for="vDisp">سعة المكينة (لتر) — للتقديرات</label><input type="number" step="0.1" id="vDisp" value="${esc(vehDisplacement() || '')}"></div></div>
       <label class="f" style="margin-top:10px">تعديلات على السيارة <span class="dim small">(تغيّر ترجيح أسباب الأعطال في «محلّل الأعطال»)</span></label>
       <div class="row wrap small" style="gap:6px 14px">${[['mSwap', 'swap', 'المكينة مركّبة (سواب)'], ['mTune', 'tune', 'برمجة الكمبيوتر معدّلة (تيون)'], ['mAfm', 'afmOff', 'بدون نظام AFM'], ['mO2', 'rearO2Off', 'الحساسات/الدبات الخلفية ملغاة'], ['mAbs', 'absKill', 'فيها قاطع ABS']].map(([id, k, t]) => `<label class="chk"><input type="checkbox" id="${id}" ${v.mods?.[k] ? 'checked' : ''}> ${t}</label>`).join('')}</div>
-      <input type="text" id="mNotes" value="${esc(v.mods?.notes || '')}" placeholder="ملاحظات: مثال مكينة LS3 6.2، الكمبيوتر مقفول على التيونر" style="margin-top:6px">
+      <input type="text" id="mNotes" aria-label="ملاحظات على التعديلات" value="${esc(v.mods?.notes || '')}" placeholder="ملاحظات: مثال مكينة LS3 6.2، الكمبيوتر مقفول على التيونر" style="margin-top:6px">
       <div class="btn-row" style="margin-top:12px"><button class="btn primary" id="vSave">حفظ</button>${connected() ? '<button class="btn" id="vAuto">قراءة VIN تلقائيًا</button>' : ''}</div>
       <div id="vInfo" class="small" style="margin-top:8px"></div>
     </div>
     <div class="card"><h2>طرفية الأوامر</h2><div class="small muted">إرسال أمر AT أو OBD مباشرة للقطعة (للمتقدمين). الرد يُعرض كما هو.</div>
-      <div class="row" style="margin-top:10px"><input type="text" id="term" class="mono" placeholder="مثال: ATRV أو 0100" ${connected() || app.conn.state === 'adapter' ? '' : 'disabled'}><button class="btn" id="termGo" ${connected() || app.conn.state === 'adapter' ? '' : 'disabled'}>إرسال</button></div>
+      <div class="row" style="margin-top:10px"><input type="text" id="term" aria-label="أمر AT أو OBD" class="mono" placeholder="مثال: ATRV أو 0100" ${connected() || app.conn.state === 'adapter' ? '' : 'disabled'}><button class="btn" id="termGo" ${connected() || app.conn.state === 'adapter' ? '' : 'disabled'}>إرسال</button></div>
       <div class="warn small" style="margin-top:8px">أوامر مثل 04 (مسح) أو 14 أو 2F أو 31 تنفّذ فعليًا في السيارة، فيُطلب تأكيد قبل إرسالها؛ وأوامر البرمجة وتغيير إعدادات القطعة الدائمة محظورة. إعدادات القطعة التي تغيّرها هنا تُعاد تلقائيًا قبل أي فحص أو قراءة.</div>
       <div class="log" id="termOut" style="margin-top:8px"></div>
     </div></div>`;

@@ -3,12 +3,11 @@ import { bus, uid, hex2, hex3, toast, sleep, withTimeout } from '../common/util.
 import { Connection } from '../hw/elm.js';
 import { BleTransport, DemoTransport, bleSupport } from '../hw/transport.js';
 import { Obd, stdEcuName, decodeReadiness, combineReadiness, readinessStats, chargeRange, PIDS, pidName } from '../protocol/obd.js';
-import { ModuleLayer, RANGES, moduleName } from '../protocol/uds.js';
+import { ModuleLayer, RANGES, moduleName, nrcText } from '../protocol/uds.js';
 import { describeDtc, addLibraryCodes, setDtcMake } from '../analysis/dtcdb.js';
 import { trimAnalysis, addLibraryCircuits } from '../analysis/diag.js';
 import { store, settings } from '../common/store.js';
 import { decodeVin } from '../vehicle/vin.js';
-import { loadBuild } from '../vehicle/builds.js';
 import { vehCylinders } from '../vehicle/vehicle.js';
 import { liveRunning, stopLive, liveTickNow } from '../live/poll.js';
 import { groupOf, profileFor, makeRanges, bindApp } from '../makes/index.js';
@@ -163,7 +162,7 @@ function resetScanState() {
   app.ecus = new Map(); app.readiness = new Map(); app.freeze = new Map(); app.mode06 = null; app.mode09 = null; app.readyExtra = null;
   app.lastScan = null; app.live = new Map(); app.hist = new Map(); app.samples = []; app.pidSupport = new Map(); app.modulesScanned = false; app.scanNote = null; app.idents = null;
 }
-function resetVehicleState() { app.vehicle = {}; setDtcMake({}); resetScanState(); }
+export function resetVehicleState() { app.vehicle = {}; setDtcMake({}); resetScanState(); }
 async function afterConnect(ok, progress) {
   app.obd = new Obd(app.conn.elm); app.mods = new ModuleLayer(app.conn.elm);
   if (ok) {
@@ -172,7 +171,11 @@ async function afterConnect(ok, progress) {
         step(0.2, 'اكتشاف الكمبيوترات التي ترد والقيم المدعومة…'); progress?.('اكتشاف الكمبيوترات التي ترد والقيم المدعومة…');
         await discoverStandard();
         step(0.6, 'قراءة رقم الهيكل (AutoVIN)…'); progress?.('قراءة رقم الهيكل (AutoVIN)…');
-        await autoVin();
+        // no VIN: it may be another car, and the one before keeps its own saved details (they come back with its VIN)
+        if (!await autoVin() && app.vinRead && app.vehicle.vin === app.vinRead) {
+          app.vehicle = {}; app.vinRead = null; setDtcMake({});
+          toast('السيارة ما أعطت رقم الهيكل، فما أقدر أعرف هل هي نفس السيارة اللي قبل. حدّد بياناتها من صفحة الاتصال', 'warn');
+        }
       });
     } catch (e) { progress?.('تنبيه: ' + e.message); }
   }
@@ -187,12 +190,16 @@ export async function discoverStandard(prevMap = app.ecus) {
   app.pidSupport = sup;
   const elm = app.conn.elm;
   const fresh = prevMap !== app.ecus;
+  if (sup.lost) toast('قائمة قراءات السيارة ما وصلت كاملة، فبعض القراءات ما تطلع. اطفِ الاتصال وأعده', 'warn');
   for (const [ecu, set] of sup) {
+    if (sup.lost) for (const p of prevMap.get('std:' + ecu)?.pids || []) set.add(p); // what it announced before still holds
     const n = stdEcuName(ecu, elm.isCan, elm.is29);
     const key = 'std:' + ecu;
     const old = prevMap.get(key) || {};
     const prev = fresh ? (old.nameFromEcu ? { name: old.name, conf: old.conf, nameFromEcu: true, ecuName: old.ecuName } : {}) : old;
-    app.ecus.set(key, { ...prev, key, ecu, std: true, name: prev.nameFromEcu ? prev.name : n.name, conf: prev.nameFromEcu ? prev.conf : n.conf, addr: n.addr, req: n.req, res: n.res, pids: set, status: prev.status || 'ok' });
+    // answering is not being healthy: until its codes are asked for, it is a computer whose codes are not read
+    const readError = prev.dtcs ? prev.readError : 'أعطاله ما انقرأت بعد';
+    app.ecus.set(key, { ...prev, readError, key, ecu, std: true, name: prev.nameFromEcu ? prev.name : n.name, conf: prev.nameFromEcu ? prev.conf : n.conf, addr: n.addr, req: n.req, res: n.res, pids: set, status: prev.status || 'partial' });
   }
   bus.emit('data');
 }
@@ -239,6 +246,7 @@ export async function autoVin() {
 // The VIN identifies the car: a different car starts with its own saved details (model, engine…),
 // never with the previous car's.
 async function adoptVin(vin) {
+  app.vinRead = vin;
   if (app.vehicle.vin === vin) { setVehicle({ vin, source: 'auto' }); return; }
   let saved = null;
   try { saved = await withTimeout(store.get('vehicles', vin), 3000); } catch {}
@@ -254,8 +262,8 @@ export function setVehicle(v) {
   if (v.vin && app.vehicle.vin && v.vin !== app.vehicle.vin && app.vehicle.build) { if (app.vehicle.engine === app.vehicle.build.engine) delete app.vehicle.engine; delete app.vehicle.build; }
   app.vehicle = { ...app.vehicle, ...v, make: v.make || d.make || app.vehicle.make, year: v.year || (app.vehicle.yearManual && app.vehicle.year) || d.year || app.vehicle.year, group: d.group || groupOf(v.make || app.vehicle.make || '') || null, vinInfo: d.valid ? d : app.vehicle.vinInfo };
   setDtcMake(profileFor(app.vehicle).codes);
-  // a known build for this VIN (decrypted in the background) brings the real engine and modifications
-  if (app.vehicle.vin && !app.vehicle.build) { const vin = app.vehicle.vin; loadBuild(vin).then(b => { if (b && app.vehicle.vin === vin) { app.vehicle.build = b; if (!app.vehicle.engine) app.vehicle.engine = b.engine; bus.emit('data'); } }); }
+  // what is really in this car (saved on this phone, or brought in with a backup file) fills in the engine
+  if (app.vehicle.build && !app.vehicle.engine) app.vehicle.engine = app.vehicle.build.engine;
   store.put('vehicles', { id: app.vehicle.vin || 'manual:' + (app.vehicle.make || '') + (app.vehicle.year || ''), t: Date.now(), ...app.vehicle, vinInfo: undefined }).catch(() => {});
   bus.emit('data');
 }
@@ -422,7 +430,7 @@ export const readStdCodes = () => exclusive('قراءة الأعطال', async (
   step(0.8, 'قراءة لقطة اللحظة…');
   app.freeze = await app.obd.freezeFrame();
   finalizeStatuses();
-  if (!app.lastScan) app.lastScan = { t: Date.now(), partial: true };
+  if (!app.lastScan || app.lastScan.partial) app.lastScan = { ...snapshotScan(), partial: true };
 });
 export const readFreeze = () => exclusive('قراءة لقطة اللحظة', async () => { app.freeze = await app.obd.freezeFrame(); });
 export const readMode06 = () => exclusive('قراءة نتائج Mode 6', async () => { try { app.mode06 = await app.obd.mode06(); } catch (e) { app.mode06 = { error: e.message, map: new Map() }; } });
@@ -437,9 +445,10 @@ export const readVinNow = () => exclusive('قراءة رقم الهيكل', () =
 /* ---------------- clearing ---------------- */
 export async function clearStandard() {
   const r = await app.obd.clearAll();
-  const ok = r.msgs.some(m => !m.neg && m.bytes[0] === (app.obd.uds ? 0x54 : 0x44));
-  const neg = r.msgs.find(m => m.neg);
-  return { ok, error: ok ? null : neg ? `رفض: NRC 0x${neg.nrc.toString(16)}` : r.error, responders: r.msgs.filter(m => !m.neg).map(m => m.ecu) };
+  const done = r.msgs.filter(m => !m.neg && m.bytes[0] === (app.obd.uds ? 0x54 : 0x44)), no = r.msgs.filter(m => m.neg);
+  // every computer clears its own memory: one that refused still has its codes, whatever the others said
+  const error = no.length ? no.map(m => `${app.ecus.get('std:' + m.ecu)?.name || m.ecu} ما مسح: ${nrcText(m.nrc)}`).join('، ') : done.length ? null : r.error;
+  return { ok: !error, cleared: done.length > 0, error };
 }
 export async function clearModule(e) {
   if (e.std) return clearStandard();
@@ -457,14 +466,15 @@ export async function rereadModule(e) {
 export async function clearVerified(list) {
   return exclusive('مسح الأعطال', async step => {
     const res = [];
+    let cleared = false;
     const hasStd = list.some(e => e.std), mods = list.filter(e => !e.std && e.mod);
-    if (hasStd) { step(0.1, 'مسح الأعطال القياسية (Mode 04)…'); const s = await clearStandard(); res.push({ name: 'الكمبيوترات القياسية (Mode 04)', ok: s.ok, error: s.error }); }
+    if (hasStd) { step(0.1, 'مسح الأعطال القياسية (Mode 04)…'); const s = await clearStandard(); cleared = s.cleared; res.push({ name: 'الكمبيوترات القياسية (Mode 04)', ok: s.ok, error: s.error }); }
     let k = 0;
     for (const e of mods) { step(0.2 + 0.4 * (k++ / mods.length), `مسح أعطال ${e.name}…`); const r = await clearModule(e); res.push({ name: e.name, ok: r.ok, error: r.error }); }
     step(0.7, 'إعادة القراءة للتأكد…');
     if (hasStd) {
       await readStdDtcs();
-      if (res[0].ok) {
+      if (cleared) {
         app.mode06 = null;
         try { app.freeze = await app.obd.freezeFrame(); } catch { app.freeze = new Map(); }
         try { app.readiness = await app.obd.readiness(); await readSinceClear(); } catch {}

@@ -27,6 +27,7 @@ export const session = {
   active: () => !!rec,
   start: reason => start(reason),
   stop: reason => finalize(reason || 'أُنهي التسجيل يدويًا'),
+  drop: () => { rec = null; release(); bus.emit('session', { state: 'off' }); }, // everything is being deleted: no report, nothing saved
   ownsPolling: () => !!tok && liveToken() === tok, // the live loop running now is the recorder's own
   // what the readings of the session being recorded say so far
   findings: () => { if (!rec) return []; try { return liveFindings({ ...rec, cyl: vehCylinders(), tEnd: Date.now() }); } catch { return []; } },
@@ -120,11 +121,14 @@ function onData() {
     c.last = now;
     if (!c.kinds.includes(d.kindLabel || d.kind)) c.kinds.push(d.kindLabel || d.kind);
     if (d.module && !c.modules.includes(d.module)) c.modules.push(d.module);
+    if (d.key && !(c.keys ||= []).includes(d.key)) c.keys.push(d.key);
     if (d.ftb != null) c.ftb = d.ftb;
     if (d.status != null) c.status = d.status;
     if (d.sub != null && !(c.subs ||= []).includes(d.sub)) c.subs.push(d.sub);
   }
-  for (const c of Object.values(rec.codes)) if (c.present && !present.has(c.code)) { c.present = false; c.gone.push(now); ev('code', `اختفى الكود ${c.code} من السيارة`, { code: c.code, kind: 'ok' }); }
+  // gone = its computer was read again and does not have it; a computer that was not read says nothing
+  const read = k => { const e = app.ecus.get(k); return !!e?.dtcs && !e.readError && !['partial', 'noresp', 'unreach'].includes(e.status); };
+  for (const c of Object.values(rec.codes)) if (c.present && !present.has(c.code) && (c.keys || []).every(read)) { c.present = false; c.gone.push(now); ev('code', `اختفى الكود ${c.code} من السيارة`, { code: c.code, kind: 'ok' }); }
   dirty = true;
 }
 let opStart = null;
@@ -142,8 +146,8 @@ function onScan({ running, label }) {
   ev('op', `انتهى: ${o?.label || 'عملية'}${o ? ` (${Math.round((Date.now() - o.t) / 1000)} ث)` : ''}`);
   if (app.lastScan && !rec.scans.some(s => s.t === app.lastScan.t)) {
     const s = app.lastScan;
-    rec.scans.push({ t: s.t, dtcs: s.dtcs, ecus: s.ecus, readiness: s.readiness, freeze: s.freeze, mode06: s.mode06, mode06Error: s.mode06Error, voltage: s.voltage, protocol: s.protocol, mode09: m09() });
-    ev('scan', `فحص شامل: ${faultCount(app.vehicle, s.dtcs).text} · ${s.ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length} كمبيوتر يرد`);
+    rec.scans.push({ t: s.t, partial: s.partial, dtcs: s.dtcs, ecus: s.ecus, readiness: s.readiness, freeze: s.freeze, mode06: s.mode06, mode06Error: s.mode06Error, voltage: s.voltage, protocol: s.protocol, mode09: m09() });
+    ev('scan', `${s.partial ? 'قراءة أعطال' : 'فحص شامل'}: ${faultCount(app.vehicle, s.dtcs).text} · ${s.ecus.filter(e => !['noresp', 'unreach'].includes(e.status)).length} كمبيوتر يرد`);
     if (app.idents?.length && !rec.idents) ev('op', `قُرئت هوية ${app.idents.length} كمبيوتر`);
     setTimeout(() => { if (rec && !app.busy) { snapState(rec); lastSnap = Date.now(); save(true); } }, 200);
   }
@@ -194,13 +198,16 @@ async function save(force = false) {
   if (!app.busy && Date.now() - lastSnap > 30000) { lastSnap = Date.now(); snapState(rec); }
   try { await store.put('sessions', plain(rec)); } catch (e) { console.warn('session save', e); }
 }
-async function finalize(reason) {
-  if (!rec) return;
-  const r = rec; rec = null;
+function release() {
   timers.forEach(clearInterval); timers = []; clearTimeout(pauseTimer);
   app.liveExtra = null; app.liveExtraRead = null; app.afterScanHook = null;
   if (tok) { stopLive(tok); tok = null; }
   wake?.release(); wake = null;
+}
+async function finalize(reason) {
+  if (!rec) return;
+  const r = rec; rec = null;
+  release();
   r.status = 'done'; r.tEnd = Date.now(); r.endedBy = reason;
   r.events.push({ t: r.tEnd, type: 'end', text: `انتهى التسجيل — ${reason}` });
   // the car's last known state, and the analysis of everything found (the app still holds it here)

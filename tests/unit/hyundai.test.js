@@ -8,10 +8,10 @@ import { moduleName, ascii } from '../../car-tech/js/protocol/uds.js';
 
 const V = { make: 'Hyundai', group: 'Hyundai', year: 2022 };
 test('VIN: Elantra → Hyundai 2022; GM VINs keep their years', () => {
-  const d = decodeVin('KMHLN41E8NU268077', { can: true });
+  const d = decodeVin('KMHLN41E6NU000001', { can: true });
   assert.equal(d.make, 'Hyundai'); assert.equal(d.year, 2022);
   assert.equal(decodeVin('1GTN29E01CZ900001', { can: true }).year, 2012);
-  assert.equal(decodeVin('1GCPCPEX1AZ122948', { can: true }).year, 2010);
+  assert.equal(decodeVin('1GCPCPEX9AZ000001', { can: true }).year, 2010);
 });
 test('Kia by make or group alone → the Hyundai profile', () => {
   assert.equal(profileFor({ make: 'Kia' }).id, 'hmc');

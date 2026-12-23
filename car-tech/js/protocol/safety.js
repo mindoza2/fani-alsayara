@@ -21,12 +21,12 @@ export function terminalCheck(cmd) {
   if (cmd.startsWith('AT')) {
     const a = cmd.slice(2);
     // CAF0: with auto-formatting off the first byte typed is a length, so the checks below would read the wrong service
-    if (/^(MA$|MR|MT|PP(?!S$)|BR[DT]|LP$|SD|CAF0)/.test(a)) return { block: 'هذا الأمر يغيّر إعدادات القطعة الدائمة أو يوقفها عن الرد (مراقبة مستمرة / سرعة الاتصال / وضع النوم) — غير مسموح من هنا' };
+    if (/^(@3|MA$|MR|MT|PP(?!S$)|BR[DT]|LP$|SD|CAF0)/.test(a)) return { block: 'هذا الأمر يغيّر إعدادات القطعة الدائمة أو يوقفها عن الرد (مراقبة مستمرة / سرعة الاتصال / وضع النوم) — غير مسموح من هنا' };
     return { dirty: !/^(I|@1|@2|RV|DP|DPN|CS|BD|PPS|IGN|RD)$/.test(a) };
   }
   if (cmd.startsWith('ST')) {
-    if (/^ST(S?BR|SL)/.test(cmd)) return { block: 'أوامر سرعة الاتصال والنوم لشريحة STN غير مسموحة من هنا' };
-    return { dirty: !/^ST(DI|I)$/.test(cmd) };
+    // STPX sends any raw request past the checks below, others change speed or sleep for good: only the ones that just identify the chip
+    return /^ST(DIX?|IX?|MFR|SN)$/.test(cmd) ? { dirty: false } : { block: 'أوامر شريحة STN غير مسموحة من هنا (ترسل طلبات خام أو تغيّر سرعة القطعة ونومها)، إلا أوامر التعريف' };
   }
   // whole bytes only: ELM327 reads one extra hex digit as a response count and still sends the bytes before it
   if (!/^([0-9A-F]{2})+$/.test(cmd)) return { block: 'اكتب الأمر بايتات كاملة (خانتين لكل بايت) — غير ذلك لا يُرسل' };

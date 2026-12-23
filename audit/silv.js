@@ -39,7 +39,7 @@ const { chromium } = require('playwright-core');
     const volt = []; for (let s = 82; s <= 1290; s += 3) { if (s > 255 && s < 1065) continue; volt.push([T(s), 13.3, 'adapter']); }
     const r = {
       id: 'silv-test', t: t0, tEnd: T(1314), status: 'done', endedBy: 'فُصلت القطعة',
-      vehicle: { vin: '1GCPCPEX1AZ122948', make: 'Chevrolet (شاحنة)', year: 2010, group: 'GM' },
+      vehicle: { vin: '1GCPCPEX9AZ000001', make: 'Chevrolet (شاحنة)', year: 2010, group: 'GM' },
       adapter: { name: 'KONNWEI KDIAG', version: 'v1.5', protocol: 'ISO 15765-4 CAN (11bit/500k)' },
       events: [{ t: t0, type: 'start', text: 'بدأ التسجيل تلقائيًا' }], series, volt, scans: [scan], final: scan, codes: {}, verdicts: [],
       logHead: [[T(1), '→ ATZ']], log: [[T(1290), '→ 0142040608']], logCount: 9473, logErr: { 'NO DATA (أثناء المسح)': 259 }, ops: 1, gaps: [],
