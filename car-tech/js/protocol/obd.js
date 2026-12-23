@@ -113,7 +113,7 @@ export function rangeStatus(pid, v, ctx = {}) {
   let hl = PIDS[pid]?.[7];
   if (!hl || v == null) return { st: 'na' };
   // the ECM's own voltage follows the charging strategy of the car (see chargeRange)
-  if (pid === 0x42 && ctx.charge?.rvc) hl = { ...hl, ok: [ctx.charge.ok[0] - 0.2, hl.ok[1]], warn: [ctx.charge.warn[0] - 0.2, hl.warn[1]] };
+  if (pid === 0x42 && ctx.charge?.rvc) hl = { ...hl, ok: [ctx.charge.ok[0] - 0.2, Math.max(hl.ok[1], ctx.charge.ok[1])], warn: [ctx.charge.warn[0] - 0.2, Math.max(hl.warn[1], ctx.charge.warn[1])] };
   if (hl.when === 'running' && !ctx.running) return { st: 'na', note: 'يُقيَّم والمكينة شغالة' };
   if (hl.when === 'warm' && !ctx.warm) return { st: 'na', note: 'يُقيَّم بعد تسخين المكينة' };
   if (v >= hl.ok[0] && v <= hl.ok[1]) return { st: 'ok', hl };

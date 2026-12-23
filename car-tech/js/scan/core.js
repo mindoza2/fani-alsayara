@@ -212,7 +212,8 @@ async function readStdDtcs(step = () => {}, base = 0) {
   for (const e of std) {
     const a = answered.get(e.ecu);
     if (!a?.has('03')) { e.readError = 'لم يرد على طلب قراءة الأعطال المخزّنة (Mode 03) — النتيجة قد تكون ناقصة'; continue; }
-    const silent = modes.filter(([m]) => !a.has(m)).map(([, , l]) => l);
+    e.permSilent = !a.has('0A'); // many cars have no Mode 0A (before 2010, OBDonUDS): said in the note, not a failed read
+    const silent = modes.filter(([m]) => m !== '0A' && !a.has(m)).map(([, , l]) => l);
     if (silent.length) e.readError = `رد على المخزّنة لكن سكت عن: ${silent.join('، ')} — هالأنواع غير مؤكدة، مو معناها ما فيه`;
   }
 }
@@ -373,7 +374,12 @@ export function finalizeStatuses() {
     if (e.status === 'noresp' && e.ghost) continue;
     const n = (e.dtcs?.stored?.length || 0) + (e.dtcs?.pending?.length || 0) + (e.dtcs?.perm?.length || 0) + (e.dtcs?.mfr?.length || 0);
     e.status = n ? 'fault' : e.readError ? 'partial' : 'ok';
-    if (e.std && e.status === 'ok' && !e.note) e.note = 'ما فيه أعطال انبعاثية (Mode 03/07/0A)؛ أكواد الصانع الخاصة (هيكل/شبكة) تحتاج قراءة موسّعة غير مشمولة هنا'; // #9: «سليم» من 03/07/0A يعني الانبعاثات فقط
+    if (e.autoNote) { e.note = null; e.autoNote = false; } // written for the previous read
+    if (e.std && !e.note) {
+      const t = [e.status === 'ok' && `ما فيه أعطال انبعاثية (Mode 03/07${e.permSilent ? '' : '/0A'})؛ أكواد الصانع الخاصة (هيكل/شبكة) تحتاج قراءة موسّعة غير مشمولة هنا`, // #9: «سليم» هنا يعني الانبعاثات فقط
+        e.permSilent && 'الأعطال الدائمة (Mode 0A) ما انقرأت: سيارات كثيرة ما تدعم هالطلب'].filter(Boolean).join(' · ');
+      if (t) { e.note = t; e.autoNote = true; }
+    }
   }
   // expected but silent modules (from U-codes)
   for (const k of [...app.ecus.keys()]) if (app.ecus.get(k).ghost) app.ecus.delete(k);

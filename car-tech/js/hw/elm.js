@@ -200,8 +200,15 @@ export class Elm {
   // Returns {ok, error, msgs:[{ecu, bytes, neg?}], byEcu: Map}
   async request(hex, timeout = 4000) {
     const cmd = hex.replace(/\s+/g, '').toUpperCase();
+    const phys = this._physical && this.curHeader === this._phys?.split(':')[0] ? this._phys.split(':').map(x => parseInt(x, 16)) : null, known = phys || this._auto;
     let r = this.parse(await this.send(cmd, timeout), cmd);
-    if (r.lvReset) { await this.restoreState(); return r; } // القطعة سوّت ريست وضاعت إعداداتها: أعِد تهيئتها، والطلب يُعاد لاحقًا بالعنونة الصحيحة
+    // low voltage reset the adapter and wiped its settings: set it up again, talk to the same computer, and repeat a read once.
+    // A command that changes something is never repeated, nor one whose address was set by the caller.
+    for (let again = known && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16)); r.lvReset; again = false) {
+      await this.restoreState(); if (phys) await this.physical(...phys);
+      if (!again) return r;
+      r = this.parse(await this.send(cmd, timeout), cmd);
+    }
     if (r.garbled && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) r = this.parse(await this.send(cmd, timeout), cmd);
     // a slow computer's later frames come after the adapter stopped listening: ask once more with its longest wait
     if (r.cut && this.isCan && READ_SIDS.has(parseInt(cmd.slice(0, 2), 16))) {

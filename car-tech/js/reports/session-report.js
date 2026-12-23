@@ -184,7 +184,7 @@ function buildSessionReport(r) {
   if (S.maxEct > 108) flags.push(['bad', `حرارة المكينة وصلت ${n2(S.maxEct)}°C${S.hotSec ? ` (فوق 108°C لمدة ${dur(S.hotSec * 1000)})` : ''}`]);
   const vLow = (rvcCar ? 12.1 : 12.4) - (S.vFrom === 'ecm' ? 0.2 : 0);
   if (!hasCharge && S.vRunMin != null && S.vRunMin < vLow) flags.push(['bad', `فولت الشحن نزل إلى ${n2(S.vRunMin)}V والمكينة شغالة`]);
-  if (S.vRunMax != null && S.vRunMax > 15.2) flags.push(['bad', `فولت الشحن ارتفع إلى ${n2(S.vRunMax)}V`]);
+  if (S.vRunMax != null && S.vRunMax > chargeRange(v).warn[1]) flags.push(['bad', `فولت الشحن ارتفع إلى ${n2(S.vRunMax)}V`]);
   if (S.vOffMin != null && S.vOffMin < 11.9) flags.push(['warn', `فولت البطارية والمكينة طافية نزل إلى ${n2(S.vOffMin)}V`]);
   const skip = x => (x.pid === 0x42 && hasCharge) || (x.pid === 0x05 && hasWarm);
   for (const x of S.series || []) if (!x.text && !skip(x) && x.judged >= 5 && x.bad / x.judged > 0.1) flags.push(['warn', `${label(x)}: ${Math.round(x.bad / x.judged * 100)}% من الوقت خارج الحد (${n2(x.min)}–${n2(x.max)} ${x.unit})`]);

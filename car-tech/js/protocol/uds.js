@@ -55,7 +55,8 @@ export class ModuleLayer {
         onProgress(++done / total, `0x${hex3(req)}`);
         if (req === 0x7df) continue;
         await elm.setHeader(hex3(req));
-        const resp = await elm.request('3E00', 1500);
+        let resp = await elm.request('3E00', 1500);
+        if (resp.lvReset) { await elm.at('ST19'); await this._rangeFilter(r.from + r.off, r.to + r.off); await elm.setHeader(hex3(req)); resp = await elm.request('3E00', 1500); } // the reset wiped the filter of this range
         const m = resp.msgs.find(x => parseInt(x.ecu, 16) === req + r.off);
         if (m) found.push({ req, res: req + r.off, range: r.id, conf: r.conf, gm: m.neg && m.sid === 0x3e && (m.nrc === 0x12 || m.nrc === 0x13) });
       }

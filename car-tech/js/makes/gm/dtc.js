@@ -46,10 +46,11 @@ async function readOnce(elm, mod, { raw: rawMode, cmd }) {
     for (let i = 0; i < 4 && !ok; i++) ok = /OK/.test(await elm.at('CAF1', 2000));
     await elm.at('AT1'); await elm.at('ST32');
     elm.forgetAddressing();
-    if (!ok) { elm.markDirty(); await elm.restoreState(); }
+    if (!ok || /LV RESET/i.test(raw || '')) { elm.markDirty(); await elm.restoreState(); }
   }
   for (const line of elm.lines(raw, cmd)) {
     if (line.trim() === '?') { out.refused = true; continue; } // the adapter's own refusal: nothing went to the car
+    if (/^LV RESET/i.test(line)) { out.reset = true; continue; } // the adapter restarted: this read says nothing
     if (/^(NO DATA|TIMEOUT)/i.test(line)) continue; // no end of list = not complete, whatever the reason
     const f = canFrame(line, false);
     if (!f) { out.clean = false; continue; }
@@ -66,15 +67,16 @@ async function readOnce(elm, mod, { raw: rawMode, cmd }) {
 // Always read twice and merged: a lost frame leaves no trace, so one list alone can look complete and not be.
 export async function readGmDtcs(elm, mod) {
   const found = new Map(); let complete = false, clean = true, nrc = null, first = null, refused = true;
+  const read = async form => { const r = await readOnce(elm, mod, form); return r.reset ? readOnce(elm, mod, form) : r; }; // once more after a low-voltage reset
   // the form this adapter takes: the first one that brings any answer, remembered for the next computers
   for (const form of elm.gmDtcForm ? [elm.gmDtcForm] : FORMS) {
-    const r = first = await readOnce(elm, mod, form);
+    const r = first = await read(form);
     refused &&= r.refused;
     if (r.codes.length || r.complete || r.nrc != null || r.pending) { elm.gmDtcForm = form; break; }
     if (!r.clean) break;
   }
   for (let i = 0; i < 2; i++) {
-    const r = i ? await readOnce(elm, mod, elm.gmDtcForm || FORMS[0]) : first;
+    const r = i ? await read(elm.gmDtcForm || FORMS[0]) : first;
     for (const c of r.codes) found.set(c.code + c.sub, c);
     if (r.complete && r.clean) complete = true;
     clean &&= r.clean; nrc ??= r.nrc;

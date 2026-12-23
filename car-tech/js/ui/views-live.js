@@ -157,7 +157,7 @@ export function liveView(c) {
 }
 
 /* =========================== Trip recorder & guided tests =========================== */
-const TESTS = {
+export const TESTS = {
   charge: {
     name: 'اختبار الشحن', icon: '⚡', engine: 'any', desc: 'يقيس فولت البطارية طافية، ثم على الخمول، ثم على 2000 دورة، ثم مع تشغيل الأحمال.',
     steps: [
@@ -169,13 +169,13 @@ const TESTS = {
     verdict(s) {
       const out = []; let ok = true;
       // GM RVC: with a charged battery and no load the computer keeps charging low on purpose; the load step is the real test
-      const cr = chargeRange(s.vehicle || app.vehicle), lowIdle = cr.rvc ? 12.6 : 13.4, low2k = cr.rvc ? 12.6 : 13.5;
+      const cr = chargeRange(s.vehicle || app.vehicle), lowIdle = cr.rvc ? 12.6 : 13.4, low2k = cr.rvc ? 12.6 : 13.5, hi = Math.max(14.9, cr.ok[1]);
       const rvcOk = v => (cr.rvc && v < 13.4 ? 'طبيعي للشحن الذكي والبطارية مشحونة' : null);
       if (s.rest != null) { const g = s.rest >= 12.4; ok &&= g; out.push(`البطارية طافية ${s.rest.toFixed(2)}V — ${s.rest >= 12.6 ? 'مشحونة' : s.rest >= 12.4 ? 'مقبولة' : 'ضعيفة/غير مشحونة'}`); }
-      if (s.idle != null) { const g = s.idle >= lowIdle && s.idle <= 14.9; ok &&= g; out.push(`على الخمول ${s.idle.toFixed(2)}V — ${g ? rvcOk(s.idle) || 'الدينمو يشحن' : 'خارج المعتاد'}`); }
-      if (s.rpm2000 != null) { const g = s.rpm2000 >= low2k && s.rpm2000 <= 14.9; ok &&= g; out.push(`على 2000 دورة ${s.rpm2000.toFixed(2)}V — ${g ? rvcOk(s.rpm2000) || 'طبيعي' : s.rpm2000 > 14.9 ? 'شحن زائد (منظّم)' : 'شحن ضعيف'}`); }
+      if (s.idle != null) { const g = s.idle >= lowIdle && s.idle <= hi; ok &&= g; out.push(`على الخمول ${s.idle.toFixed(2)}V — ${g ? rvcOk(s.idle) || 'الدينمو يشحن' : 'خارج المعتاد'}`); }
+      if (s.rpm2000 != null) { const g = s.rpm2000 >= low2k && s.rpm2000 <= hi; ok &&= g; out.push(`على 2000 دورة ${s.rpm2000.toFixed(2)}V — ${g ? rvcOk(s.rpm2000) || 'طبيعي' : s.rpm2000 > cr.warn[1] ? 'شحن زائد (منظّم)' : s.rpm2000 > hi ? 'أعلى من المعتاد' : 'شحن ضعيف'}`); }
       if (s.load != null) { const g = s.load >= 13.2; ok &&= g; out.push(`مع الأحمال ${s.load.toFixed(2)}V — ${g ? 'الدينمو يتحمل الأحمال' : 'ينهار تحت الحِمل (دينمو/سير/أطراف)'}`); }
-      if (cr.rvc && s.idle != null && s.load != null && s.idle >= 13.4 && s.load - s.idle < 0.3) { ok = false; out.push('تنبيه: الفولت كان مرتفعًا على الخمول وما ارتفع واضح مع الحِمل — قد يكون الدينمو ثابتًا على خرج واحد (سلك التحكم L مقطوع) بدل تنظيم RVC، مو شحن سليم.'); }
+      if (cr.rvc && s.idle != null && s.load != null && [s.idle, s.load].every(x => x >= 13.6 && x <= 14.0) && Math.abs(s.load - s.idle) < 0.2) { ok = false; out.push('تنبيه: الفولت ثابت على حوالي 13.8 مع الأحمال وبدونها — ممكن سلك التحكم L أو فيش الدينمو مفصول. أعد الاختبار والبطارية مشحونة، وإذا تكرر افحصهم.'); }
       if (cr.rvc) out.push(`${cr.note} — الحكم الأهم خطوة الأحمال: لازم يرتفع الفولت فيها`);
       return { ok, lines: out };
     },
@@ -472,7 +472,7 @@ export async function twinView(c) {
     ltft2: { n: 'متوسط خلطة الوقود بنك2 (%)', lim: [-15, 15], pts: [] },
     rest: { n: 'فولت البطارية طافية (V)', lim: [12.2, 99], pts: [] },
     crank: { n: 'أقل فولت أثناء التدوير (V)', lim: [9.6, 99], pts: [] },
-    run: { n: 'فولت الشحن (V)', lim: [chargeRange(app.vehicle).rvc ? 12.6 : 13.4, 14.9], pts: [] },
+    run: { n: 'فولت الشحن (V)', lim: [chargeRange(app.vehicle).rvc ? 12.6 : 13.4, Math.max(14.9, chargeRange(app.vehicle).ok[1])], pts: [] },
     ect: { n: 'أعلى حرارة تبريد (°C)', lim: [-99, 108], pts: [] },
     cat1: { n: 'هامش اختبار الحفاز بنك1 (% من الحد)', lim: [-99, 90], pts: [] },
     mis: { n: 'مجموع الاحتراق الناقص (Mode 6)', lim: [-1, 50], pts: [] },

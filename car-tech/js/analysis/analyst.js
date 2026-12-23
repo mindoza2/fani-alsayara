@@ -412,6 +412,27 @@ function solTpl(kind, c, ctx, sh, codes) {
   };
 }
 
+// Type 71 only: the message arrived and its value was marked "do not use". Power, bus and fuse checks of a lost computer do not apply.
+function invalidTpl(group, lost, m0, absK, ev) {
+  const who = lost.length === 1 && m0 ? m0.ar : 'الكمبيوتر المرسِل', brake = lost.includes('EBCM');
+  return {
+    title: `${group.codes.join('، ')}: بيانات غير صالحة وصلت من ${who}`, evidence: ev,
+    causes: pct([
+      cause('elec', brake ? 'حساس عجلة أو مدخل ثاني عند كمبيوتر الفرامل يعطي قيمة غلط' : `حساس أو مدخل عند ${who} يعطي قيمة غلط`, 0.6, 'المرسِل ما وثق بالقيمة فعلّمها غير صالحة.'),
+      ...(absK ? [cause('mod', 'فصل أو توصيل قاطع الـABS وقت التشغيل', 0.3, 'الكمبيوتر يرسل قيم غير جاهزة لين يكمّل فحصه.')] : []),
+      cause('elec', `تغذية ${who} ضعفت لحظة`, 0.2, 'يظل يرسل، بس ما يثق بقراءاته.'),
+    ]),
+    tree: [
+      N('a', 'ask', `اقرأ أكواد كل الكمبيوترات: فيه كود ثاني ${brake ? 'للفرامل (مثل C0035 إلى C0050، أو C0561، أو C0899)' : `من ${who}`}؟`, { opts: [['فيه', 'e1'], ['ما فيه', brake ? 'b' : 'c']] }),
+      end('e1', 'elec', 'الكود الثاني هو الأصل، وهذا نتيجة له.', 'صلّح الكود الثاني أول، ثم امسح الأكواد وراقب.'),
+      ...(brake ? [N('b', 'ask', 'سجّل سرعات الكفرات الأربع بمشوار: فيه وحدة تقفز أو تصفّر؟', { opts: [['فيه', 'e2'], ['الأربع متساوية', 'c']] }),
+        end('e2', 'elec', 'حساس العجلة اللي تقفز سرعتها.', 'افحص فيش الحساس وسلكه ونظافته، ثم الحساس.')] : []),
+      N('c', 'ask', 'امسح الأكواد وسوق يوم كامل: رجع الكود؟', { opts: [['ما رجع', 'e3'], ['رجع', 'e4']] }),
+      end('e3', 'elec', `كان لحظي${absK ? '، غالبًا من فصل قاطع الـABS' : ' (مثل فصل كهرب أو هبوط فولت)'}.`, 'ما يحتاج تبديل شي. راقب.'),
+      end('e4', 'elec', `قِس تغذية وأرضي ${who} لحظة ظهور الكود.`, 'لو الفولت ثابت، يحتاج جهاز يقرا قيم الكمبيوتر المرسِل نفسه.'),
+    ],
+  };
+}
 function netTpl(group, ctx, codes) {
   const lost = lostMods(group.codes);
   const mods = ctx.mods || {};
@@ -427,8 +448,9 @@ function netTpl(group, ctx, codes) {
   const weak = cause('elec', m0 ? `كهرب ${m0.ar} يضعف لحظات: هبوط فولت، أو وصلة أو أرضي فيها مقاومة` : 'هبوط فولت لحظي: بطارية ضعيفة أو وقت التدوير', 0.5, 'الكمبيوتر يطفي لحظة ويرجع، والباقي يسجّل إنه ما يرد.');
   const sw = p => absK ? [cause('mod', 'قاطع الـABS: ملامسه فيها مقاومة أو تفصل مع الاهتزاز', p, 'القاطع مركّب مكان الفيوز، وكل كهرب الفرامل يمر منه.')] : [];
   // نوع العطل «بيانات غير صالحة» (GM sub 71، أو UDS ftb 0x81): المستقبِل ردّ لكن القيمة مرفوضة — مو فقد اتصال ولا ضعف كهرب
-  const invalid = (ctx.dtcs || []).filter(d => group.codes.includes(d.code) && (d.sub === '71' || d.ftb === 0x81));
-  if (invalid.length) ev.unshift('نوع العطل «بيانات غير صالحة» (71): الكمبيوتر المذكور ردّ فعلًا، بس وصلته رسالة بقيمة معلّمة «لا تعتمدها» — مو فقد اتصال. ابدأ من المرسِل وحساساته، ولا تبدّل قطعة بسببه.');
+  const invalid = (ctx.dtcs || []).filter(d => group.codes.includes(d.code) && d.code !== 'U0073' && (d.sub === '71' || d.ftb === 0x81)); // U0073-71 names a bus, not this type
+  if (invalid.length) ev.unshift('نوع العطل «بيانات غير صالحة» (71، أفضل جهد لموديل 2012): الرسالة وصلت من الكمبيوتر المذكور بالكود، بس قيمتها معلّمة «لا تعتمدها» — مو فقد اتصال. ابدأ من مدخلات المرسِل، ولا تبدّل قطعة بسببه.');
+  if (invalid.length && group.codes.every(c => { const d = (ctx.dtcs || []).filter(x => x.code === c); return d.length && d.every(x => invalid.includes(x)); })) return invalidTpl(group, lost, m0, absK, ev);
   const invCause = invalid.length ? [cause('elec', 'بيانات غير صالحة من مرسِل (نوع 71): القيمة وصلت لكن معلّمة غير صالحة — افحص المرسِل وحساساته، لا الكمبيوتر المفقود ولا الفرامل', 0.6, 'المستقبِل رفض القيمة؛ القطعة المستقبِلة ردّت وغالبًا سليمة.')] : [];
   return {
     evidence: ev, causes: pct([...invCause, ...(back ? [
@@ -462,7 +484,7 @@ function netTpl(group, ctx, codes) {
 }
 
 function chgTpl(c, ctx, group) {
-  const cr = ctx.charge || { ok: [13.5, 14.8], rvc: false };
+  const cr = ctx.charge || { ok: [13.5, 14.8], warn: [13.0, 15.2], rvc: false };
   return {
     evidence: group.evidence, causes: pct([
       cause('elec', 'البطارية ضعيفة أو أطرافها متأكسدة', 0.35, 'بطارية تالفة تسحب أو ما تمسك الشحن.'),
@@ -471,12 +493,12 @@ function chgTpl(c, ctx, group) {
       cause('elec', 'حساس تيار البطارية (على الكيبل السالب)', cr.rvc ? 0.1 : 0, 'قراءة غلط تخلّي الكمبيوتر يخفض الشحن أكثر من اللازم.'),
     ]),
     tree: [
-      N('a', 'live', 'المكينة شغالة على الخمول بدون أحمال: كم الفولت؟', { run: true, pid: '__volt', unit: 'V', expect: cr.rvc ? 'بين 12.6 و 14.8 فولت (الشحن الذكي ينزله عمدًا لما البطارية مليانة)' : 'بين 13.5 و 14.8 فولت', judge: x => x < 12.4 ? { st: 'bad', say: 'منخفض جدًا: ما يشحن', go: 'c' } : !cr.rvc && x < 13.2 ? { st: 'bad', say: 'أقل من شحن السيارات العادية (بدون شحن ذكي): الدينمو ما يشحن كفاية', go: 'c' } : x > 15.2 ? { st: 'bad', say: 'مرتفع: شحن زائد', go: 'e3' } : { st: 'ok', say: 'ضمن المدى', go: 'b' } }),
+      N('a', 'live', 'المكينة شغالة على الخمول بدون أحمال: كم الفولت؟', { run: true, pid: '__volt', unit: 'V', expect: cr.rvc ? `بين ${cr.ok[0]} و ${cr.ok[1]} فولت (الشحن الذكي ينزله عمدًا لما البطارية مليانة)` : 'بين 13.5 و 14.8 فولت', judge: x => x < 12.4 ? { st: 'bad', say: 'منخفض جدًا: ما يشحن', go: 'c' } : !cr.rvc && x < 13.2 ? { st: 'bad', say: 'أقل من شحن السيارات العادية (بدون شحن ذكي): الدينمو ما يشحن كفاية', go: 'c' } : x > cr.warn[1] ? { st: 'bad', say: 'مرتفع: شحن زائد', go: 'e3' } : cr.rvc && x > cr.ok[1] ? { st: 'warn', say: 'أعلى من المعتاد بشوي: راقبه، وفوق ' + cr.warn[1] + ' شحن زائد', go: 'b' } : { st: 'ok', say: 'ضمن المدى', go: 'b' } }),
       N('b', 'live', 'شغّل الأنوار العالية والمكيف على أعلى مروحة والمساحات. انتظر 20 ثانية وراقب الفولت.', { pid: '__volt', unit: 'V', expect: '≥ 13.8V وأعلى من قراءة الخمول بالخطوة السابقة', judge: x => x >= 13.8 ? { st: 'ok', say: 'يرفع الشحن مع الحِمل', go: 'e0' } : { st: 'bad', say: 'ما يرفع كفاية', go: 'c' } }),
       end('e0', 'elec', 'نظام الشحن يشتغل صح.', 'لو الكود موجود فغالبًا كان هبوط لحظي — افحص أطراف البطارية والبطارية نفسها (فحص تحميل). وإذا كان الفولت على الخمول (الخطوة السابقة) مرتفعًا أصلاً وما ارتفع مع الحِمل، فقد يكون سلك تحكم الدينمو (L) مقطوعًا والدينمو ثابتًا على ~13.8 فولت بدل تنظيم RVC.'),
       N('c', 'measure', 'المكينة شغالة مع الأحمال: قِس الفرق بين طرف B+ في الدينمو وموجب البطارية.', { unit: 'V', expect: 'أقل من 0.3V', judge: x => x <= 0.3 ? { st: 'ok', say: 'الكيبل سليم', go: 'd' } : { st: 'bad', say: 'هبوط في كيبل B+', go: 'e1' } }),
       end('e1', 'elec', 'هبوط جهد في كيبل B+ أو فيوز الميغا 175A أو الأطراف.', 'نظّف وشدّ الأطراف وافحص فيوز الميغا على قطب البطارية.'),
-      N('d', 'measure', 'قِس الفرق بين سالب البطارية وجسم المكينة أثناء التشغيل مع الأحمال.', { unit: 'V', expect: 'أقل من 0.3V', judge: x => x <= 0.3 ? { st: 'ok', say: 'الأرضي سليم', go: 'e2' } : { st: 'bad', say: 'الأرضي ضعيف', go: 'e4' } }),
+      N('d', 'measure', 'قِس الفرق بين سالب البطارية وجسم المكينة أثناء التشغيل مع الأحمال.', { unit: 'V', expect: 'أقل من 0.2V', judge: x => x <= 0.2 ? { st: 'ok', say: 'الأرضي سليم', go: 'e2' } : { st: 'bad', say: 'الأرضي ضعيف', go: 'e4' } }),
       end('e2', 'elec', 'الكيبلات والأرضي سليمة — الدينمو أو دائرة تحكمه (L/F).', 'افحص فيش الدينمو وأسلاك L/F للكمبيوتر، وإذا سليمة افحص الدينمو في محل.'),
       end('e3', 'elec', 'شحن زائد: منظّم الدينمو أو قراءة حساس التيار.', 'افحص حساس تيار البطارية وفيشه، وإذا سليم فالمنظّم.'),
       end('e4', 'elec', 'أرضي المكينة ضعيف (G103).', 'نظّف وشدّ كيبل السالب على المكينة والهيكل.'),
@@ -597,7 +619,7 @@ export function analyze(ctx) {
     const sh = sheetOf(sheetId, plat);
     let causes = g.causes.map(x => ({ area: areaOf(x.t), t: x.t, p: x.p, why: '' }));
     let tree = null, extra = {};
-    if (c?.s === 'net') { const n = netTpl({ ...g, old: g.codes.every(isOld) }, X, codes); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
+    if (c?.s === 'net') { const n = netTpl({ ...g, old: g.codes.every(isOld) }, X, codes); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; extra.title = n.title; }
     else if (c?.s === 'chg' || g.circuit === 'charging') { const n = chgTpl(c || { mode: 'low' }, X, g); causes = n.causes; tree = n.tree; }
     else if (c?.s === 'afm') { const n = afmTpl(g, X); causes = n.causes; tree = n.tree; extra.evidence = n.evidence; }
     else if (c?.s === 'mis') tree = misTree(g, X);
@@ -613,7 +635,7 @@ export function analyze(ctx) {
     // programming causes that this car's modifications make likely
     if (c?.s === 'mix' && (mods.swap || mods.tune)) causes = pct([...causes, cause('soft', 'بيانات البخاخات أو جدول MAF في البرمجة ما تطابق المكينة المركّبة', 0.25, 'بعد السواب: بخاخات المكينة الجديدة وحجمها يحتاجون معايرة مطابقة، وإلا يصحح الكمبيوتر الخلطة بشكل دائم.')]);
     if (c?.s === 'mis' && mods.tune) causes = pct([...causes, cause('soft', 'توقيت الشرارة أو الخلطة في التيون', 0.12, 'تقديم زائد في التيون يسبب طرق واحتراق ناقص تحت الحِمل.')]);
-    items.push(finish({ title: g.title, codes: g.codes, sheet: sheetId, s: c?.s || (g.circuit === 'charging' ? 'chg' : undefined), mode: c?.mode, safety: g.safety, early: g.early, causes: pct(causes), evidence: [...(extra.evidence || g.evidence)], steps: g.steps, tree }, X, sh, kinds));
+    items.push(finish({ title: extra.title || g.title, codes: g.codes, sheet: sheetId, s: c?.s || (g.circuit === 'charging' ? 'chg' : undefined), mode: c?.mode, safety: g.safety, early: g.early, causes: pct(causes), evidence: [...(extra.evidence || g.evidence)], steps: g.steps, tree }, X, sh, kinds));
   }
   // codes that are normal on this car (its modifications, or its owner said so) never lead, explain or get explained
   for (const it of items) {
@@ -728,6 +750,7 @@ function tpmsTpl(codes, X) {
 function canmsgTpl(ds, X) {
   const codes = [...new Set(ds.map(d => d.code))];
   const historic = ds.every(d => d.status != null && !(d.status & 0x01));
+  const [vLo, vHi] = X.charge?.rvc ? X.charge.ok : [12.6, 14.8];
   const ecmOk = (X.ecus || []).some(e => /7E8/i.test(e.key || e.addr || '') && !['noresp', 'unreach'].includes(e.status));
   return {
     title: `${codes.join('، ')}: رسالة شبكة غلط أو مفقودة`, codes,
@@ -746,7 +769,7 @@ function canmsgTpl(ds, X) {
     tree: [
       N('a', 'ask', historic ? 'الكود تاريخي (مو حاصل الحين). امسح الأعطال وسوق يوم كامل: رجع؟' : 'الكود حاصل الحين. امسحه وأعد القراءة: رجع على طول؟', { opts: [['ما رجع', 'e0'], ['رجع', 'b']] }),
       end('e0', 'elec', 'كان هبوط فولت أو اتصال لحظي.', 'افحص البطارية وأطرافها، وراقب إذا رجع.'),
-      N('b', 'measure', 'السيارة شغالة: قِس فولت البطارية.', { unit: 'V', expect: 'بين 12.6 و 14.8', judge: x => x >= 12.6 && x <= 14.8 ? { st: 'ok', say: 'الفولت سليم', go: 'c' } : { st: 'bad', say: 'الفولت خارج الطبيعي', go: 'e1' } }),
+      N('b', 'measure', 'السيارة شغالة: قِس فولت البطارية.', { unit: 'V', expect: `بين ${vLo} و ${vHi}`, judge: x => x >= vLo && x <= vHi ? { st: 'ok', say: 'الفولت سليم', go: 'c' } : { st: 'bad', say: 'الفولت خارج الطبيعي', go: 'e1' } }),
       end('e1', 'elec', 'مشكلة شحن أو بطارية تسبب الأكواد.', 'صلّح الشحن/البطارية أول، ثم امسح الأكواد.'),
       N('c', 'do', 'افحص فيشات وأرضيات الكمبيوتر اللي سجّل الكود والكمبيوتر اللي يرسل له (غالبًا المكينة أو القير).', { next: 'e2' }),
       end('e2', 'soft', 'الكهرباء سليمة: الأرجح برنامج يحتاج تحديث.', 'اسأل الوكالة عن تحديث برنامج للكمبيوتر اللي سجّل الكود.'),
@@ -819,13 +842,15 @@ function misTree(g, X) {
 }
 function mixTree(g, X) {
   const lean = g.codes.some(c => /^P017[14]$/.test(c));
+  const bank = g.codes.some(c => /^P017[1245]$/.test(c)) && !g.codes.some(c => /^P017[12]$/.test(c)) ? 2 : 1, pid = bank === 2 ? 0x09 : 0x07; // long trim of the bank that set the code
   return [
-    N('a', 'live', 'المكينة حارّة على الخمول: كم تعديل الوقود الطويل للبنك 1؟', { run: true, pid: 0x07, unit: '%', expect: 'بين −10% و +10%', judge: x => (lean ? x > 10 : x < -10) ? { st: 'bad', say: lean ? 'يضيف وقود كثير (فقير)' : 'ينقص وقود كثير (غني)', go: 'b' } : { st: 'ok', say: 'طبيعي الآن', go: 'b' } }),
-    N('b', 'live', 'ارفع الدوران لـ2500 وثبّته 30 ثانية: كم التعديل الطويل الحين؟', { pid: 0x07, unit: '%', judge: x => lean && x < 8 ? { st: 'info', say: 'يتحسن مع الدوران: بصمة تسريب هواء', go: 'c' } : { st: 'info', say: 'ما يتحسن مع الدوران: بصمة وقود/MAF', go: 'd' } }),
+    N('a', 'live', `المكينة حارّة على الخمول: كم تعديل الوقود الطويل للبنك ${bank}؟`, { run: true, pid, unit: '%', expect: 'بين −10% و +10%', judge: x => (lean ? x > 10 : x < -10) ? { st: 'bad', say: lean ? 'يضيف وقود كثير (فقير)' : 'ينقص وقود كثير (غني)', go: 'b' } : { st: 'ok', say: 'طبيعي الآن', go: 'b' } }),
+    N('b', 'live', `ارفع الدوران لـ2500 وثبّته 30 ثانية: كم التعديل الطويل للبنك ${bank} الحين؟`, { pid, unit: '%', judge: x => lean && x < 8 ? { st: 'info', say: 'يتحسن مع الدوران: بصمة تسريب هواء', go: 'c' } : { st: 'info', say: 'ما يتحسن مع الدوران: بصمة وقود/MAF', go: 'd' } }),
     N('c', 'ask', 'رشّ منظّف حول المنيفولد والخراطيم وخرطوم البوستر والـPCV: تغيّر الدوران عند نقطة؟', { opts: [['نعم', 'e1'], ['لا', 'd']] }),
     end('e1', 'mech', 'تسريب هواء في المكان اللي تغيّر عنده الدوران.', 'صلّح الجوان/الخرطوم.'),
-    N('d', 'measure', 'قِس ضغط البنزين على السكة بساعة (المكينة شغالة). كم psi؟', { unit: 'psi', expect: 'حسب مواصفة المكينة (LS عادة ~55–62 psi تقديري)', judge: x => x > 75 ? { st: 'bad', say: 'ضغط مرتفع: منظّم أو خط الرجوع', go: 'e2' } : x >= 50 ? { st: 'ok', say: 'الضغط مقبول', go: 'f' } : { st: 'bad', say: 'ضغط منخفض', go: 'e2' } }),
+    N('d', 'measure', 'قِس ضغط البنزين على السكة بساعة (المكينة شغالة). كم psi؟', { unit: 'psi', expect: 'حسب مواصفة المكينة (LS عادة ~55–62 psi تقديري)', judge: x => x > 75 ? { st: 'bad', say: 'ضغط مرتفع', go: 'e5' } : x >= 50 ? { st: 'ok', say: 'الضغط مقبول', go: 'f' } : { st: 'bad', say: 'ضغط منخفض', go: 'e2' } }),
     end('e2', 'mech', 'ضغط البنزين ضعيف.', 'افحص فلتر البنزين والطرمبة وكمبيوتر الطرمبة (FPCM) وأرضيه G300.'),
+    end('e5', 'mech', 'ضغط البنزين مرتفع.', `افحص منظّم الضغط وتحكم الطرمبة${lean ? '. الضغط العالي يغني الخلطة وما يفسّر كود خلطة فقيرة، فأكّد القراءة ثم كمّل على الماف وتهريب الهوا' : '، ثم أعد قياس الخلطة'}.`),
     N('f', 'ask', 'المكينة مركّبة أو البرمجة معدّلة؟', { opts: [['نعم', 'e3'], ['لا', 'e4']] }),
     end('e3', 'soft', 'بيانات البخاخات أو جدول MAF في التيون ما تطابق المكينة.', 'راجع المبرمج لتصحيح بيانات البخاخات وجدول MAF.'),
     end('e4', 'elec', 'حساس MAF متّسخ أو منحرف.', 'نظّف الحساس وأعد الفحص.'),

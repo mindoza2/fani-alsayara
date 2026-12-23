@@ -11,9 +11,9 @@ test('make name typed by hand → gm profile', () => assert.equal(profileFor({ m
 test('Toyota VIN (no profile) → generic', () => assert.equal(profileFor({ vin: 'JTDBR32E720123456' }).id, 'generic'));
 test('nothing known → generic', () => { assert.equal(profileFor({}).id, 'generic'); assert.equal(profileFor().id, 'generic'); });
 
-test('GM 2012 charging is regulated 12.6–15.0', () => {
+test('GM 2012 charging is regulated 12.6–15.5', () => {
   const c = profileFor(sierra).charging(2012);
-  assert.equal(c.strategy, 'regulated'); assert.deepEqual(c.ok, [12.6, 15.0]); assert.deepEqual(c.warn, [12.4, 16.0]);
+  assert.equal(c.strategy, 'regulated'); assert.deepEqual(c.ok, [12.6, 15.5]); assert.deepEqual(c.warn, [12.4, 16.0]);
 });
 test('GM 2006 charging is classic', () => assert.equal(profileFor({ group: 'GM' }).charging(2006).strategy, 'classic'));
 test('generic charging is classic 13.5–14.8', () => assert.deepEqual(profileFor({}).charging(2015).ok, [13.5, 14.8]));
