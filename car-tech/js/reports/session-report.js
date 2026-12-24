@@ -170,7 +170,7 @@ function buildSessionReport(r) {
   const past = unknown.filter(isPast), faults = unknown.filter(c => !past.includes(c));
   const items = (r.analysis?.items || []).map(it => ({ ...it, known: it.codes.length > 0 && it.codes.every(isKnown) && isKnown(it.codes[0]) })).sort((a, b) => !!a.known - !!b.known);
   const ecuNames = Object.fromEntries(((r.final?.ecus || (r.scans || []).at(-1)?.ecus) || []).filter(e => /^std:/.test(e.key || '')).map(e => [e.key.slice(4), e.name]));
-  const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || ecu;
+  const who = ecu => ecuNames[ecu] || ({ '7E8': 'كمبيوتر المكينة', '7EA': 'كمبيوتر القير', '7EB': 'كمبيوتر طرمبة البنزين' }[ecu]) || Object.values(r.series || {}).find(s => s.ecu === ecu && s.mod)?.mod || ecu;
   const nameOf = s => s.pid === 0x42 ? 'فولت الكمبيوتر' : s.name;
   const label = s => `${nameOf(s)} — ${who(s.ecu)}`;
   const rvcCar = chargeRange(v).rvc;

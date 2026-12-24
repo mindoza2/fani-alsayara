@@ -30,16 +30,19 @@ export const gmSubText = sub => { const t = SUB[sub] || SUB_GROUP[parseInt(Strin
 // The same request in the forms adapters take: raw without padding, the adapter adding the length byte, raw 8 bytes.
 const FORMS = [{ raw: true, cmd: `03A981${hex2(MASK)}` }, { raw: false, cmd: `A981${hex2(MASK)}` }, { raw: true, cmd: `03A981${hex2(MASK)}00000000` }];
 
-async function readOnce(elm, mod, { raw: rawMode, cmd }) {
-  const codesId = 0x500 | (mod.res & 0xff), mask = 0x7ff & ~(codesId ^ mod.res);
-  const out = { codes: [], complete: false, clean: true, nrc: null, refused: false, pending: false };
+// The raw frames of a GM computer come on 0x5xx beside its normal reply address.
+export const rawId = mod => 0x500 | (mod.res & 0xff);
+// Sends one command to a computer, listens on both addresses, and puts the adapter back. Returns the adapter's text.
+// st: how long the adapter waits for the next frame (FF = about a second).
+export async function rawExchange(elm, mod, cmd, { rawMode = true, st = 'FF', timeout = 15000 } = {}) {
+  const mask = 0x7ff & ~(rawId(mod) ^ mod.res);
   await elm.physical(mod.req, mod.res);
   let raw;
   try {
-    // let both the codes (5xx) and a refusal (the normal reply address) in
+    // let both the raw frames (5xx) and a refusal (the normal reply address) in
     await elm.at('CF' + hex3(mod.res & mask)); await elm.at('CM' + hex3(mask));
-    if (rawMode) await elm.at('CAF0'); await elm.at('AT0'); await elm.at('STFF'); // raw frames, up to ~1s between them
-    raw = await elm.send(cmd, 15000);
+    if (rawMode) await elm.at('CAF0'); await elm.at('AT0'); await elm.at('ST' + st);
+    raw = await elm.send(cmd, timeout);
   } finally {
     // an adapter that is still listening swallows the next command: repeat until it confirms
     let ok = false;
@@ -48,6 +51,12 @@ async function readOnce(elm, mod, { raw: rawMode, cmd }) {
     elm.forgetAddressing();
     if (!ok || /LV RESET/i.test(raw || '')) { elm.markDirty(); await elm.restoreState(); }
   }
+  return raw;
+}
+
+async function readOnce(elm, mod, { raw: rawMode, cmd }) {
+  const codesId = rawId(mod), out = { codes: [], complete: false, clean: true, nrc: null, refused: false, pending: false };
+  const raw = await rawExchange(elm, mod, cmd, { rawMode });
   for (const line of elm.lines(raw, cmd)) {
     if (line.trim() === '?') { out.refused = true; continue; } // the adapter's own refusal: nothing went to the car
     if (/^LV RESET/i.test(line)) { out.reset = true; continue; } // the adapter restarted: this read says nothing
